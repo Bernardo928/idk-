@@ -1,5 +1,6 @@
 package app.localllm.ui.screens
 
+import app.localllm.LocalBottomBar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -37,7 +38,7 @@ fun ModelsScreen(vm: ModelsViewModel, openTerminal: (String) -> Unit, openChat: 
     // Quantization the person picked, per model; starts at the installed one or "Melhor".
     val chosen = remember { mutableStateMapOf<String, String>() }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dim.xxl)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dim.xxl + LocalBottomBar.current)) {
         item(key = "title") { LargeTitle("Modelos") }
         item(key = "device") {
             Text(

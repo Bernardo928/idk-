@@ -22,6 +22,9 @@ val LocalPalette = staticCompositionLocalOf { Palettes.Dark }
 /** Global switch for decorative motion (tests turn it off; OLED palettes turn it off too). */
 object Motion { @JvmStatic var enabled = true }
 
+/** Off switch for liquid glass (tests: Robolectric has no RuntimeShader). */
+object Glass { @JvmStatic var liquid = true }
+
 /** Hellius fonts: Inter for the interface, JetBrains Mono for code (both OFL, bundled). */
 val Inter = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal),

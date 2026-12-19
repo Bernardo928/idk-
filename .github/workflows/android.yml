@@ -36,7 +36,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: |
+            17
+            21
 
       - uses: android-actions/setup-android@v4
 
@@ -137,7 +139,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: |
+            17
+            21
       - run: sudo apt-get install -y ninja-build > /dev/null
       - run: tools/jni-smoke/run.sh
 

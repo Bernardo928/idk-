@@ -98,6 +98,11 @@ android {
 
 kotlin { jvmToolchain(17) }
 
+// Robolectric loads the liquid-glass library, which ships Java 21 bytecode: run tests on 21.
+tasks.withType<Test>().configureEach {
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
+}
+
 composeCompiler {
     // Only stable/strong skipping; no extra runtime cost.
     includeSourceInformation = false
@@ -112,6 +117,7 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.backdrop) // Liquid glass on the tab bar (Android 13+)
     implementation(libs.androidx.compose.material.icons)
     implementation(libs.androidx.compose.ui.tooling.preview)
     debugImplementation(libs.androidx.compose.ui.tooling)

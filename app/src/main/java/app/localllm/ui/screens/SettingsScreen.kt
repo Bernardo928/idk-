@@ -1,5 +1,6 @@
 package app.localllm.ui.screens
 
+import app.localllm.LocalBottomBar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,7 +46,7 @@ fun SettingsScreen(app: LocalLlmApp) {
     val device = app.device
     val magnitudeOk = remember { app.engines.magnitude.available }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dim.xxxl)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dim.xxxl + LocalBottomBar.current)) {
         item { LargeTitle("Ajustes") }
 
         // Appearance
