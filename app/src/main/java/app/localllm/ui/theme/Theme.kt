@@ -2,36 +2,58 @@ package app.localllm.ui.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.localllm.R
 
 val LocalPalette = staticCompositionLocalOf { Palettes.Dark }
 
-/** Apple type scale (typography.md, Large default) in sp, using the system font (HIG: never embed SF). */
+/** Global switch for decorative motion (tests turn it off; OLED palettes turn it off too). */
+object Motion { @JvmStatic var enabled = true }
+
+/** Hellius fonts: Inter for the interface, JetBrains Mono for code (both OFL, bundled). */
+val Inter = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold),
+)
+val Mono = FontFamily(
+    Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
+    Font(R.font.jetbrains_mono_semibold, FontWeight.SemiBold),
+)
+
+/** Type scale: HIG mobile sizes (body 16, min 11) in Inter, with tighter tracking on titles. */
 object Type {
-    val largeTitle = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold)
-    val title2 = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
-    val title3 = TextStyle(fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold)
-    val headline = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
-    val body = TextStyle(fontSize = 17.sp, lineHeight = 22.sp)
-    val callout = TextStyle(fontSize = 16.sp, lineHeight = 21.sp)
-    val subhead = TextStyle(fontSize = 15.sp, lineHeight = 20.sp)
-    val footnote = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
-    val caption = TextStyle(fontSize = 12.sp, lineHeight = 16.sp)
-    val caption2 = TextStyle(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold)
+    private val base = TextStyle(fontFamily = Inter)
+    val largeTitle = base.copy(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp)
+    val title2 = base.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp)
+    val title3 = base.copy(fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp)
+    val headline = base.copy(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+    val body = base.copy(fontSize = 16.sp, lineHeight = 23.sp)
+    val callout = base.copy(fontSize = 15.sp, lineHeight = 21.sp)
+    val subhead = base.copy(fontSize = 14.sp, lineHeight = 20.sp)
+    val footnote = base.copy(fontSize = 13.sp, lineHeight = 18.sp)
+    val caption = base.copy(fontSize = 12.sp, lineHeight = 16.sp)
+    val caption2 = base.copy(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold)
+    val mono = TextStyle(fontFamily = Mono, fontSize = 13.sp, lineHeight = 18.sp)
 }
 
-/** Spacing 4/8/12/16/20/24/32 and radii 10/14/22 (apple-design-skill suggestions). */
+/** Spacing 4..32; radii from Hellius: 8 controls, 12 buttons, 16 panels, 22 dialogs. */
 object Dim {
     val xs = 4.dp; val s = 8.dp; val m = 12.dp; val l = 16.dp; val xl = 20.dp; val xxl = 24.dp; val xxxl = 32.dp
-    val radiusS = 10.dp; val radiusM = 14.dp; val radiusL = 22.dp
+    val radiusS = 12.dp; val radiusM = 16.dp; val radiusL = 22.dp
     val touch = 48.dp // Android minimum (HIG: 44 pt)
     val cellShape = RoundedCornerShape(radiusM)
 }
@@ -40,12 +62,19 @@ object Dim {
 fun LocalLlmTheme(palette: Palette, content: @Composable () -> Unit) {
     val base = if (palette.isDark) darkColorScheme() else lightColorScheme()
     val scheme = base.copy(
-        primary = palette.accentFill, onPrimary = androidx.compose.ui.graphics.Color.White,
+        primary = palette.accentFill, onPrimary = Color.White,
         background = palette.background, onBackground = palette.label,
-        surface = palette.cell, onSurface = palette.label, onSurfaceVariant = palette.label2,
+        surface = palette.cellSolid, onSurface = palette.label, onSurfaceVariant = palette.label2,
         surfaceVariant = palette.fill, outline = palette.separator, error = palette.red,
+        surfaceContainer = palette.cellSolid,
     )
+    val typography = Typography().run {
+        copy(
+            bodyLarge = bodyLarge.copy(fontFamily = Inter), bodyMedium = bodyMedium.copy(fontFamily = Inter),
+            labelLarge = labelLarge.copy(fontFamily = Inter), titleMedium = titleMedium.copy(fontFamily = Inter),
+        )
+    }
     CompositionLocalProvider(LocalPalette provides palette) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        MaterialTheme(colorScheme = scheme, typography = typography, content = content)
     }
 }

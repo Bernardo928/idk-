@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
@@ -44,7 +45,7 @@ fun SettingsScreen(app: LocalLlmApp) {
     val device = app.device
     val magnitudeOk = remember { app.engines.magnitude.available }
 
-    LazyColumn(Modifier.fillMaxSize().background(p.background), contentPadding = PaddingValues(bottom = Dim.xxxl)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dim.xxxl)) {
         item { LargeTitle("Ajustes") }
 
         // Appearance
@@ -82,7 +83,7 @@ fun SettingsScreen(app: LocalLlmApp) {
         item {
             Grouped {
                 SettingRow(
-                    "Modo leve", icon = Icons.Rounded.Speed, iconTint = Color(0xFFFF9F0A),
+                    "Modo leve", icon = Icons.Rounded.Speed, iconTint = p.orange,
                     subtitle = "Para celulares com pouca RAM",
                 ) { Toggle(s.liteMode, { v -> scope.launch { repo.setLiteMode(v) } }, "Modo leve") }
                 RowSeparator()
@@ -182,17 +183,27 @@ private fun ThemeSwatch(mode: ThemeMode, selected: Boolean, modifier: Modifier, 
             .semantics { this.selected = selected }.padding(vertical = Dim.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // Mini preview of the theme: its background, glow, a glass panel and the accent.
+        val shape = RoundedCornerShape(12.dp)
         Box(
-            Modifier.fillMaxWidth().aspectRatio(0.62f).clip(RoundedCornerShape(10.dp)).background(sp.background)
-                .border(if (selected) 2.5.dp else 1.dp, if (selected) p.accent else p.separator, RoundedCornerShape(10.dp))
+            Modifier.fillMaxWidth().aspectRatio(0.62f).clip(shape).background(sp.background)
+                .then(
+                    if (sp.ambientAlpha > 0f) Modifier.background(
+                        Brush.radialGradient(listOf(sp.ambientA.copy(alpha = sp.ambientAlpha * 1.6f), Color.Transparent))
+                    ) else Modifier
+                )
+                .border(if (selected) 2.dp else 1.dp, if (selected) p.accent else p.separator, shape)
                 .padding(6.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.fillMaxWidth(0.7f).height(6.dp).clip(CircleShape).background(sp.botBubble))
+            Column(Modifier.align(Alignment.BottomCenter), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(Modifier.fillMaxWidth().wrapContentWidth(Alignment.End)) {
                     Box(Modifier.fillMaxWidth(0.6f).height(6.dp).clip(CircleShape).background(sp.userBubble))
                 }
-                Box(Modifier.fillMaxWidth(0.8f).height(6.dp).clip(CircleShape).background(sp.cell))
+                Box(Modifier.fillMaxWidth(0.8f).height(5.dp).clip(CircleShape).background(sp.label2.copy(alpha = 0.5f)))
+                Box(
+                    Modifier.fillMaxWidth().height(14.dp).clip(CircleShape).background(sp.cell)
+                        .border(1.dp, sp.borderTop, CircleShape)
+                ) { Box(Modifier.align(Alignment.CenterEnd).padding(2.dp).size(10.dp).clip(CircleShape).background(sp.accentFill)) }
             }
         }
         Spacer(Modifier.height(6.dp))

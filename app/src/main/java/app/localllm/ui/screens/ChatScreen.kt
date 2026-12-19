@@ -1,6 +1,7 @@
 package app.localllm.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +36,8 @@ import app.localllm.chat.ChatViewModel
 import app.localllm.chat.Thinking
 import app.localllm.engine.EngineState
 import app.localllm.ui.components.FilledButton
+import app.localllm.ui.components.Portal
+import app.localllm.ui.components.glass
 import app.localllm.ui.theme.Dim
 import app.localllm.ui.theme.LocalPalette
 import app.localllm.ui.theme.Type
@@ -54,7 +57,7 @@ fun ChatScreen(vm: ChatViewModel, openModels: () -> Unit) {
         if (vm.messages.isNotEmpty()) listState.scrollToItem(vm.messages.lastIndex, Int.MAX_VALUE / 2)
     }
 
-    Column(Modifier.fillMaxSize().background(p.background)) {
+    Column(Modifier.fillMaxSize()) {
         // Top bar: model name centered (tap to switch), new chat on the right.
         Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = Dim.s)) {
             var menu by remember { mutableStateOf(false) }
@@ -81,7 +84,7 @@ fun ChatScreen(vm: ChatViewModel, openModels: () -> Unit) {
                 }
                 DropdownMenu(
                     expanded = menu, onDismissRequest = { menu = false },
-                    shape = RoundedCornerShape(Dim.radiusM), containerColor = p.cell,
+                    shape = RoundedCornerShape(Dim.radiusM), containerColor = p.cellSolid,
                 ) {
                     installed.forEach { m ->
                         DropdownMenuItem(
@@ -109,8 +112,8 @@ fun ChatScreen(vm: ChatViewModel, openModels: () -> Unit) {
         Box(Modifier.weight(1f)) {
             if (vm.messages.isEmpty()) {
                 Column(Modifier.align(Alignment.Center).padding(Dim.xxl), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Rounded.AutoAwesome, null, tint = p.accent, modifier = Modifier.size(40.dp))
-                    Spacer(Modifier.height(Dim.m))
+                    Portal("LOCALLLM", size = 188.dp)
+                    Spacer(Modifier.height(Dim.xxl))
                     Text("Tudo roda no seu celular", style = Type.title3, color = p.label, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(Dim.xs))
                     Text(
@@ -122,8 +125,8 @@ fun ChatScreen(vm: ChatViewModel, openModels: () -> Unit) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = Dim.m, vertical = Dim.s),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(horizontal = Dim.l, vertical = Dim.s),
+                verticalArrangement = Arrangement.spacedBy(Dim.m),
             ) {
                 items(vm.messages, key = { it.id }, contentType = { it.role }) { m -> Bubble(m, generating && m === vm.messages.last()) }
                 item(key = "footer") {
@@ -141,7 +144,7 @@ fun ChatScreen(vm: ChatViewModel, openModels: () -> Unit) {
         InputBar(generating, onSend = vm::send, onStop = vm::stop)
         Text(
             "A IA pode errar. Confira informações importantes.",
-            style = Type.caption, color = p.label2, textAlign = TextAlign.Center,
+            style = Type.caption, color = p.label3, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(bottom = Dim.xs),
         )
     }
@@ -169,15 +172,18 @@ private fun Bubble(m: ChatMessage, streaming: Boolean) {
         if (thinking.isNotEmpty()) ThinkingBlock(thinking, inProgress = streaming && answer.isEmpty())
         if (answer.isNotEmpty() || (streaming && thinking.isEmpty())) {
             SelectionContainer {
+                // Hellius: the user's turn sits on a soft pill, the model's answer is plain text on the page.
                 Text(
                     text = answer.ifEmpty { "…" },
                     style = Type.body,
-                    color = if (user) Color.White else p.label,
-                    modifier = Modifier
-                        .widthIn(max = 320.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(if (user) p.userBubble else p.botBubble)
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    color = p.label,
+                    modifier = if (user) Modifier
+                        .widthIn(max = 300.dp)
+                        .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
+                        .background(p.userBubble)
+                        .border(1.dp, p.borderTop, RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                    else Modifier.fillMaxWidth().padding(horizontal = Dim.xs),
                 )
             }
         }
@@ -190,8 +196,8 @@ private fun ThinkingBlock(text: String, inProgress: Boolean) {
     val p = LocalPalette.current
     var open by remember { mutableStateOf(false) }
     Column(
-        Modifier.widthIn(max = 320.dp).padding(bottom = 4.dp).clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button) { open = !open }.padding(horizontal = 6.dp, vertical = 4.dp),
+        Modifier.widthIn(max = 340.dp).padding(bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(p.fill)
+            .clickable(role = Role.Button) { open = !open }.padding(horizontal = 10.dp, vertical = 7.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Psychology, null, tint = p.label2, modifier = Modifier.size(16.dp))
@@ -207,15 +213,14 @@ private fun ThinkingBlock(text: String, inProgress: Boolean) {
 private fun InputBar(generating: Boolean, onSend: (String) -> Unit, onStop: () -> Unit) {
     val p = LocalPalette.current
     var text by rememberSaveable { mutableStateOf("") }
+    // One glass capsule holding the field and the send button (Hellius composer).
     Row(
-        Modifier.fillMaxWidth().background(p.background).padding(horizontal = Dim.m, vertical = Dim.s),
+        Modifier.fillMaxWidth().padding(horizontal = Dim.l, vertical = Dim.s)
+            .glass(p, RoundedCornerShape(26.dp)).padding(start = Dim.l, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        Box(
-            Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(p.fill)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-        ) {
-            if (text.isEmpty()) Text("Mensagem", style = Type.body, color = p.label2)
+        Box(Modifier.weight(1f).heightIn(min = 40.dp).padding(vertical = 9.dp), contentAlignment = Alignment.CenterStart) {
+            if (text.isEmpty()) Text("Pergunte qualquer coisa", style = Type.body, color = p.label3)
             BasicTextField(
                 value = text, onValueChange = { text = it },
                 textStyle = Type.body.copy(color = p.label),
@@ -237,7 +242,7 @@ private fun InputBar(generating: Boolean, onSend: (String) -> Unit, onStop: () -
             Icon(
                 if (generating) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
                 contentDescription = if (generating) "Parar" else "Enviar",
-                tint = if (generating) p.background else if (canSend) Color.White else p.label2,
+                tint = if (generating) p.background else if (canSend) Color.White else p.label3,
             )
         }
     }
@@ -251,15 +256,15 @@ private fun EmptyState(openModels: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(Icons.Rounded.AutoAwesome, null, tint = p.accent, modifier = Modifier.size(48.dp))
-        Spacer(Modifier.height(Dim.l))
+        Portal("LOCALLLM")
+        Spacer(Modifier.height(Dim.xxl))
         Text("Nenhum modelo instalado", style = Type.title3, color = p.label, textAlign = TextAlign.Center)
         Spacer(Modifier.height(Dim.s))
         Text(
             "Instale um dos modelos recomendados. Eles rodam só com o processador, em celulares com 8 GB de RAM.",
             style = Type.subhead, color = p.label2, textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(Dim.xl))
-        FilledButton("Ver modelos", openModels)
+        Spacer(Modifier.height(Dim.xxl))
+        FilledButton("Ver modelos", openModels, Modifier.fillMaxWidth(0.7f))
     }
 }

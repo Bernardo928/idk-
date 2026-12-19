@@ -5,6 +5,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -22,7 +23,10 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.core.content.res.ResourcesCompat
+import app.localllm.R
+import app.localllm.ui.components.glass
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -49,19 +53,21 @@ fun TerminalScreen(app: LocalLlmApp, initialModelId: String?) {
 
     LaunchedEffect(p) { app.terminals.applyColors(p.terminalBg.toArgb(), p.terminalFg.toArgb(), p.accent.toArgb()) }
 
-    Column(Modifier.fillMaxSize().background(p.background)) {
+    Column(Modifier.fillMaxSize()) {
         // Model selector: one isolated shell per model.
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Dim.m, vertical = Dim.s),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Dim.l, vertical = Dim.s),
             horizontalArrangement = Arrangement.spacedBy(Dim.s),
         ) {
             choices.forEach { (id, name) ->
                 val sel = id == modelId
                 Text(
-                    name, style = Type.subhead, color = if (sel) Color.White else p.label,
-                    modifier = Modifier.clip(CircleShape).background(if (sel) p.accentFill else p.fill)
+                    name, style = Type.subhead.copy(fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium),
+                    color = if (sel) p.label else p.label2,
+                    modifier = Modifier.clip(CircleShape).background(if (sel) p.fillActive else p.fill)
+                        .border(1.dp, if (sel) p.borderTop else Color.Transparent, CircleShape)
                         .clickable(role = Role.Tab) { modelId = id }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .heightIn(min = 40.dp).padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
         }
@@ -79,12 +85,15 @@ fun TerminalScreen(app: LocalLlmApp, initialModelId: String?) {
 
         val context = LocalContext.current
         val fontPx = with(LocalDensity.current) { 13.sp.toPx().toInt() }
+        val mono = remember(context) { ResourcesCompat.getFont(context, R.font.jetbrains_mono_regular) ?: Typeface.MONOSPACE }
+        // The shell sits in a rounded glass panel, like Hellius' terminal card.
         AndroidView(
-            modifier = Modifier.weight(1f).fillMaxWidth().background(p.terminalBg).padding(horizontal = Dim.xs),
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = Dim.l)
+                .glass(p, RoundedCornerShape(Dim.radiusM)).background(p.terminalBg).padding(Dim.s),
             factory = { ctx ->
                 TerminalView(ctx, null).apply {
                     setTextSize(fontPx)
-                    setTypeface(Typeface.MONOSPACE)
+                    setTypeface(mono)
                     isFocusable = true
                     isFocusableInTouchMode = true
                     setTerminalViewClient(ViewClient(this, ctrl))
@@ -112,21 +121,22 @@ private fun ExtraKeys(ctrl: MutableState<Boolean>, send: (ByteArray) -> Unit) {
         "←" to "\u001b[D", "→" to "\u001b[C", "/" to "/", "-" to "-", "|" to "|",
     )
     Row(
-        Modifier.fillMaxWidth().background(p.cell).horizontalScroll(rememberScrollState()).padding(Dim.xs),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Dim.l, vertical = Dim.s),
         horizontalArrangement = Arrangement.spacedBy(Dim.xs),
     ) {
         keys.forEach { (label, seq) ->
             val active = label == "CTRL" && ctrl.value
             Box(
                 Modifier.heightIn(min = 40.dp).widthIn(min = 44.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(if (active) p.accentFill else p.fill)
+                    .border(1.dp, p.separator, RoundedCornerShape(10.dp))
                     .clickable(role = Role.Button) {
                         if (label == "CTRL") ctrl.value = !ctrl.value else send(seq.toByteArray())
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = if (active) Color.White else p.label, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
+                Text(label, color = if (active) Color.White else p.label, style = Type.mono.copy(fontSize = 14.sp))
             }
         }
     }

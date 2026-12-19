@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -33,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.localllm.chat.ChatViewModel
 import app.localllm.models.ModelsViewModel
 import app.localllm.settings.ThemeMode
+import app.localllm.ui.components.AppBackground
 import app.localllm.ui.screens.ChatScreen
 import app.localllm.ui.screens.ModelsScreen
 import app.localllm.ui.screens.SettingsScreen
@@ -82,7 +84,8 @@ private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewMo
     // First launch with nothing installed: open on Models, where the "Instalar?" buttons are.
     LaunchedEffect(Unit) { if (installed.isEmpty()) tab = Tab.MODELS }
 
-    Column(Modifier.fillMaxSize().background(p.background).systemBarsPadding().imePadding()) {
+    AppBackground {
+    Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
         Box(Modifier.weight(1f)) {
             when (tab) {
                 Tab.CHAT -> ChatScreen(chatVm, openModels = { tab = Tab.MODELS })
@@ -97,31 +100,33 @@ private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewMo
         }
         TabBar(tab) { tab = it }
     }
+    }
 }
 
-/** Floating capsule tab bar; the selected tab sits on a pill. Solid fill: no blur cost on weak phones. */
+/** Floating glass capsule; the selected tab sits on a raised pill. No blur: cheap on weak phones. */
 @Composable
 private fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(percent = 50)
-    Box(Modifier.fillMaxWidth().background(p.background).padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Row(
-            Modifier.fillMaxWidth().height(62.dp).clip(shape).background(p.tabBar)
-                .border(0.5.dp, p.separator, shape).padding(4.dp),
-        ) {
-            Tab.entries.forEach { t ->
-                val sel = t == selected
-                Column(
-                    Modifier.weight(1f).fillMaxHeight().clip(shape)
-                        .background(if (sel) p.fill else Color.Transparent)
-                        .clickable(role = Role.Tab) { onSelect(t) }
-                        .semantics { this.selected = sel },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(if (sel) t.on else t.off, null, tint = if (sel) p.accentText else p.label2, modifier = Modifier.size(24.dp))
-                    Text(t.label, style = Type.caption2, color = if (sel) p.accentText else p.label2)
-                }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            .height(64.dp).clip(shape).background(p.tabBar)
+            .border(1.dp, Brush.verticalGradient(listOf(p.borderTop, p.borderSide, p.borderBottom)), shape)
+            .padding(5.dp),
+    ) {
+        Tab.entries.forEach { t ->
+            val sel = t == selected
+            Column(
+                Modifier.weight(1f).fillMaxHeight().clip(shape)
+                    .then(if (sel) Modifier.background(p.fillActive) else Modifier)
+                    .clickable(role = Role.Tab) { onSelect(t) }
+                    .semantics { this.selected = sel },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(if (sel) t.on else t.off, null, tint = if (sel) p.accent else p.label3, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.height(2.dp))
+                Text(t.label, style = Type.caption2, color = if (sel) p.label else p.label3)
             }
         }
     }

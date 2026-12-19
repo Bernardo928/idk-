@@ -37,7 +37,7 @@ fun ModelsScreen(vm: ModelsViewModel, openTerminal: (String) -> Unit, openChat: 
     // Quantization the person picked, per model; starts at the installed one or "Melhor".
     val chosen = remember { mutableStateMapOf<String, String>() }
 
-    LazyColumn(Modifier.fillMaxSize().background(p.background), contentPadding = PaddingValues(bottom = Dim.xxl)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dim.xxl)) {
         item(key = "title") { LargeTitle("Modelos") }
         item(key = "device") {
             Text(

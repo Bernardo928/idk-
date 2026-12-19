@@ -1,6 +1,7 @@
 package app.localllm.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -16,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -47,7 +49,8 @@ fun AppAlert(title: String, message: String?, actions: List<AlertAction>, onDism
     val p = LocalPalette.current
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(Dim.radiusL)).background(p.cell),
+            Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(Dim.radiusL)).background(p.cellSolid)
+                .border(1.dp, Brush.verticalGradient(listOf(p.borderTop, p.borderSide, p.borderBottom)), RoundedCornerShape(Dim.radiusL)),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
@@ -111,7 +114,7 @@ fun AppSlider(
         track = { state ->
             val f = ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
             Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(p.fill)) {
-                Box(Modifier.fillMaxWidth(f).fillMaxHeight().clip(CircleShape).background(p.accent))
+                Box(Modifier.fillMaxWidth(f).fillMaxHeight().clip(CircleShape).background(p.accentFill))
             }
         },
         colors = SliderDefaults.colors(),

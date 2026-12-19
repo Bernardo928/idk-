@@ -2,12 +2,22 @@ package app.localllm.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,7 +29,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -29,9 +48,44 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.localllm.ui.theme.Dim
 import app.localllm.ui.theme.LocalPalette
+import app.localllm.ui.theme.Motion
+import app.localllm.ui.theme.Palette
 import app.localllm.ui.theme.Type
+
+private val Palette.motion get() = !reduceMotion && Motion.enabled
+
+/**
+ * Background of every screen: the theme color plus three soft glows (Hellius "ambient").
+ * Drawn once, no animation and no blur, so it costs nothing on weak phones.
+ */
+@Composable
+fun AppBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        modifier.fillMaxSize().background(p.background).then(
+            if (p.ambientAlpha <= 0f) Modifier else Modifier.drawWithCache {
+                val r = size.maxDimension * 0.55f
+                fun glow(c: Color, x: Float, y: Float) = Brush.radialGradient(
+                    listOf(c.copy(alpha = p.ambientAlpha), Color.Transparent), Offset(size.width * x, size.height * y), r,
+                )
+                val a = glow(p.ambientA, 0.10f, 0.12f)
+                val b = glow(p.ambientB, 0.95f, 0.30f)
+                val c = glow(p.ambientC, 0.45f, 0.95f)
+                onDrawBehind { drawRect(a); drawRect(b); drawRect(c) }
+            }
+        ),
+        content = content,
+    )
+}
+
+/** Hellius glass without blur: translucent fill, edge lighter on top than at the bottom. */
+fun Modifier.glass(p: Palette, shape: Shape = Dim.cellShape): Modifier =
+    clip(shape)
+        .background(p.cell, shape)
+        .border(1.dp, Brush.verticalGradient(listOf(p.borderTop, p.borderSide, p.borderBottom)), shape)
 
 /** Blue rounded pill with "Melhor": marks the recommended quantization. */
 @Composable
@@ -47,7 +101,7 @@ fun BestBadge(modifier: Modifier = Modifier) {
             .wrapContentWidth(unbounded = true)
             .clip(CircleShape)
             .background(p.accentFill)
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = 9.dp, vertical = 3.dp)
             .semantics { contentDescription = "Quantização recomendada: Melhor" },
     )
 }
@@ -55,7 +109,7 @@ fun BestBadge(modifier: Modifier = Modifier) {
 @Composable
 fun LargeTitle(text: String, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
     Row(
-        modifier.fillMaxWidth().padding(start = Dim.l, end = Dim.l, top = Dim.s, bottom = Dim.s),
+        modifier.fillMaxWidth().padding(start = Dim.xl, end = Dim.l, top = Dim.l, bottom = Dim.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text, style = Type.largeTitle, color = LocalPalette.current.label, modifier = Modifier.weight(1f))
@@ -63,13 +117,14 @@ fun LargeTitle(text: String, modifier: Modifier = Modifier, trailing: @Composabl
     }
 }
 
+/** Small, quiet section title (Hellius: 11px semibold, faint). */
 @Composable
 fun SectionHeader(text: String) {
     Text(
         text,
-        style = Type.subhead.copy(fontWeight = FontWeight.SemiBold),
-        color = LocalPalette.current.label,
-        modifier = Modifier.padding(start = Dim.l + Dim.xs, end = Dim.l, top = Dim.xxl, bottom = Dim.s),
+        style = Type.footnote.copy(fontWeight = FontWeight.SemiBold),
+        color = LocalPalette.current.label3,
+        modifier = Modifier.padding(start = Dim.xl + Dim.xs, end = Dim.l, top = Dim.xxl, bottom = Dim.s),
     )
 }
 
@@ -78,22 +133,16 @@ fun SectionFooter(text: String) {
     Text(
         text,
         style = Type.footnote,
-        color = LocalPalette.current.label2,
-        modifier = Modifier.padding(start = Dim.l + Dim.xs, end = Dim.l + Dim.xs, top = Dim.s),
+        color = LocalPalette.current.label3,
+        modifier = Modifier.padding(start = Dim.xl + Dim.xs, end = Dim.xl + Dim.xs, top = Dim.s),
     )
 }
 
-/** iOS inset-grouped container: rounded cell background, rows separated by inset hairlines. */
+/** Glass panel holding a group of rows. */
 @Composable
 fun Grouped(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier
-            .padding(horizontal = Dim.l)
-            .fillMaxWidth()
-            .clip(Dim.cellShape)
-            .background(LocalPalette.current.cell),
-        content = content,
-    )
+    val p = LocalPalette.current
+    Column(modifier.padding(horizontal = Dim.l).fillMaxWidth().glass(p), content = content)
 }
 
 @Composable
@@ -102,18 +151,18 @@ fun RowSeparator(inset: Boolean = true) {
         Modifier
             .padding(start = if (inset) 60.dp else Dim.l)
             .fillMaxWidth()
-            .height(0.5.dp)
+            .height(1.dp)
             .background(LocalPalette.current.separator)
     )
 }
 
-/** Colored rounded square with a white glyph, like iOS Settings icons. */
+/** Tinted glyph on a faint tile of the same hue. */
 @Composable
-fun IconTile(icon: ImageVector, tint: Color, size: Int = 30) {
+fun IconTile(icon: ImageVector, tint: Color, size: Int = 32) {
     Box(
-        Modifier.size(size.dp).clip(RoundedCornerShape(7.dp)).background(tint),
+        Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.3).dp)).background(tint.copy(alpha = 0.16f)),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size((size * 0.62).dp)) }
+    ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size((size * 0.58).dp)) }
 }
 
 @Composable
@@ -129,14 +178,14 @@ fun SettingRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = Dim.touch)
+            .heightIn(min = 56.dp)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = Dim.l, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) { IconTile(icon, iconTint); Spacer(Modifier.width(14.dp)) }
+        if (icon != null) { IconTile(icon, iconTint); Spacer(Modifier.width(Dim.m)) }
         Column(Modifier.weight(1f)) {
-            Text(title, style = Type.body, color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = Type.body.copy(fontWeight = FontWeight.Medium), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) Text(subtitle, style = Type.footnote, color = p.label2)
         }
         Spacer(Modifier.width(Dim.s))
@@ -144,85 +193,158 @@ fun SettingRow(
     }
 }
 
-/** iOS-style switch: green track, white knob, 51x31. */
+/** Switch with a 48 dp touch target. On = accent. */
 @Composable
 fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit, label: String) {
     val p = LocalPalette.current
-    val spec: AnimationSpec<Dp> = if (p.reduceMotion) snap() else tween(180)
-    val offset by animateDpAsState(if (checked) 22.dp else 2.dp, spec, label = "knob")
+    val spec: AnimationSpec<Dp> = if (p.motion) spring(dampingRatio = 0.75f, stiffness = 700f) else snap()
+    val offset by animateDpAsState(if (checked) 20.dp else 2.dp, spec, label = "knob")
     val track by animateColorAsState(
-        if (checked) p.green else p.fill, if (p.reduceMotion) snap() else tween(180), label = "track"
+        if (checked) p.accentFill else p.fillActive, if (p.motion) tween(160) else snap(), label = "track"
     )
     Box(
         Modifier
-            .size(width = 59.dp, height = Dim.touch)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() }, indication = null,
-                role = Role.Switch,
-            ) { onChange(!checked) }
+            .size(width = 58.dp, height = Dim.touch)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Switch) {
+                onChange(!checked)
+            }
             .semantics {
                 contentDescription = label
                 stateDescription = if (checked) "ligado" else "desligado"
             },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(width = 51.dp, height = 31.dp).clip(CircleShape).background(track)) {
-            Box(Modifier.padding(start = offset, top = 2.dp).size(27.dp).clip(CircleShape).background(Color.White))
+        Box(Modifier.size(width = 48.dp, height = 30.dp).clip(CircleShape).background(track)) {
+            Box(Modifier.padding(start = offset, top = 2.dp).size(26.dp).shadow(2.dp, CircleShape).clip(CircleShape).background(Color.White))
         }
     }
 }
 
-/** iOS segmented control. */
+/** Segmented control: faint track, selected segment raised. */
 @Composable
 fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(p.fill).padding(2.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(Dim.radiusS)).background(p.fill).padding(3.dp),
     ) {
         options.forEach { o ->
             val sel = o == selected
+            val shape = RoundedCornerShape(10.dp)
             Box(
                 Modifier
                     .weight(1f)
-                    .heightIn(min = 36.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(if (sel) (if (p.isDark) p.label.copy(alpha = 0.18f) else Color.White) else Color.Transparent)
+                    .heightIn(min = 38.dp)
+                    .clip(shape)
+                    .then(if (sel) Modifier.background(p.fillActive, shape).border(1.dp, Brush.verticalGradient(listOf(p.borderTop, Color.Transparent)), shape) else Modifier)
                     .clickable(role = Role.Tab) { onSelect(o) }
                     .semantics { if (sel) stateDescription = "selecionado" },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label(o), style = Type.subhead.copy(fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal), color = p.label)
+                Text(
+                    label(o), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = Type.subhead.copy(fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium),
+                    color = if (sel) p.label else p.label2,
+                )
             }
         }
     }
 }
 
+/** Press feedback: a slight springy shrink (Hellius .glass-button:active). */
+@Composable
+private fun pressScale(source: MutableInteractionSource): Float {
+    val p = LocalPalette.current
+    val pressed by source.collectIsPressedAsState()
+    val s by animateFloatAsState(if (pressed && p.motion) 0.97f else 1f, spring(dampingRatio = 0.5f, stiffness = 900f), label = "press")
+    return s
+}
+
+/** The one primary button per screen: accent fill, bright top edge, soft colored glow. */
 @Composable
 fun FilledButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color? = null) {
     val p = LocalPalette.current
+    val source = remember { MutableInteractionSource() }
+    val bg = if (enabled) (color ?: p.accentFill) else p.fill
+    val shape = RoundedCornerShape(14.dp)
     Box(
         modifier
-            .heightIn(min = 40.dp)
-            .clip(CircleShape)
-            .background(if (enabled) (color ?: p.accentFill) else p.fill)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = Dim.l, vertical = Dim.s),
+            .scale(pressScale(source))
+            .heightIn(min = 50.dp)
+            .then(if (enabled && !p.reduceMotion) Modifier.shadow(14.dp, shape, ambientColor = bg, spotColor = bg) else Modifier)
+            .clip(shape)
+            .background(bg)
+            .then(
+                if (enabled) Modifier.border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent)), shape)
+                else Modifier
+            )
+            .clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = Dim.xl, vertical = Dim.m),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = Type.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (enabled) Color.White else p.label2)
+        Text(text, style = Type.headline, color = if (enabled) Color.White else p.label3)
     }
 }
 
+/** Secondary button: faint fill and hairline, label in text color. */
 @Composable
-fun TintedButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun TintedButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color? = null) {
     val p = LocalPalette.current
+    val source = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(14.dp)
     Box(
         modifier
-            .heightIn(min = 40.dp)
-            .clip(CircleShape)
+            .scale(pressScale(source))
+            .heightIn(min = 50.dp)
+            .clip(shape)
             .background(p.fill)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = Dim.l, vertical = Dim.s),
+            .border(1.dp, p.separator, shape)
+            .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
+            .padding(horizontal = Dim.xl, vertical = Dim.m),
         contentAlignment = Alignment.Center,
-    ) { Text(text, style = Type.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.accentText) }
+    ) { Text(text, style = Type.headline, color = color ?: p.label) }
+}
+
+/** Icon-only control inside glass: no background at rest (Hellius "plain"). */
+@Composable
+fun PlainIconButton(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color? = null) {
+    val p = LocalPalette.current
+    Icon(
+        icon, description, tint = tint ?: p.label2,
+        modifier = modifier.size(Dim.touch).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(Dim.m),
+    )
+}
+
+/**
+ * The portal: Hellius' one expressive element, a slowly turning conic ring with the app name.
+ * Shown only on empty screens. Still in OLED and when motion is reduced.
+ */
+@Composable
+fun Portal(name: String, modifier: Modifier = Modifier, size: Dp = 220.dp) {
+    val p = LocalPalette.current
+    val ring = listOf(Color(0xFF2A4BFF), Color(0xFF7A2CFF), Color(0xFF00C8D8), Color(0xFF2A4BFF))
+    val angle = if (p.motion) {
+        val t = rememberInfiniteTransition(label = "portal")
+        t.animateFloat(0f, 360f, infiniteRepeatable(tween(26_000, easing = LinearEasing), RepeatMode.Restart), label = "spin").value
+    } else 0f
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize().rotate(angle)) {
+            val r = this.size.minDimension / 2f
+            val w = r * 0.30f
+            drawCircle(
+                Brush.sweepGradient(ring, center), radius = r - w / 2f, style = Stroke(width = w),
+                alpha = if (p.reduceMotion && p.ambientAlpha == 0f) 0.7f else 0.85f,
+            )
+        }
+        Box(
+            Modifier.fillMaxSize(0.60f).clip(CircleShape)
+                .background(Brush.radialGradient(listOf(if (p.isDark) Color(0xFF0B0F1A) else Color(0xFFFFFFFF), p.background)))
+                .drawBehind { drawCircle(Color(0x595A78FF), radius = this.size.minDimension / 2f, style = Stroke(1.dp.toPx())) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                name, style = Type.title3.copy(fontWeight = FontWeight.Normal, letterSpacing = 3.sp),
+                color = p.label, maxLines = 1,
+            )
+        }
+    }
 }
