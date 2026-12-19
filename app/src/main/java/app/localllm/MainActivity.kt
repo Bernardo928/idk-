@@ -7,10 +7,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -18,6 +21,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -28,7 +33,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.localllm.chat.ChatViewModel
 import app.localllm.models.ModelsViewModel
 import app.localllm.settings.ThemeMode
-import app.localllm.ui.components.RowSeparator
 import app.localllm.ui.screens.ChatScreen
 import app.localllm.ui.screens.ModelsScreen
 import app.localllm.ui.screens.SettingsScreen
@@ -39,11 +43,12 @@ import app.localllm.ui.theme.Palettes
 import app.localllm.ui.theme.Type
 import kotlinx.coroutines.flow.map
 
-private enum class Tab(val label: String, val icon: ImageVector) {
-    CHAT("Chat", Icons.Rounded.ChatBubble),
-    MODELS("Modelos", Icons.Rounded.Memory),
-    TERMINAL("Terminal", Icons.Rounded.Terminal),
-    SETTINGS("Ajustes", Icons.Rounded.Settings),
+// Filled glyph when selected, outlined otherwise (tab-bars.md: prefer filled symbols).
+private enum class Tab(val label: String, val on: ImageVector, val off: ImageVector) {
+    CHAT("Chat", Icons.Rounded.ChatBubble, Icons.Outlined.ChatBubbleOutline),
+    MODELS("Modelos", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
+    TERMINAL("Terminal", Icons.Rounded.Terminal, Icons.Outlined.Terminal),
+    SETTINGS("Ajustes", Icons.Rounded.Settings, Icons.Outlined.Settings),
 }
 
 class MainActivity : ComponentActivity() {
@@ -90,22 +95,32 @@ private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewMo
                 Tab.SETTINGS -> SettingsScreen(app)
             }
         }
-        RowSeparator(inset = false)
-        Row(Modifier.fillMaxWidth().background(p.tabBar).padding(top = 6.dp, bottom = 4.dp)) {
+        TabBar(tab) { tab = it }
+    }
+}
+
+/** Floating capsule tab bar; the selected tab sits on a pill. Solid fill: no blur cost on weak phones. */
+@Composable
+private fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(percent = 50)
+    Box(Modifier.fillMaxWidth().background(p.background).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().height(62.dp).clip(shape).background(p.tabBar)
+                .border(0.5.dp, p.separator, shape).padding(4.dp),
+        ) {
             Tab.entries.forEach { t ->
-                val sel = t == tab
+                val sel = t == selected
                 Column(
-                    Modifier.weight(1f)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null, role = Role.Tab,
-                        ) { tab = t }
-                        .semantics { selected = sel }
-                        .padding(vertical = 2.dp),
+                    Modifier.weight(1f).fillMaxHeight().clip(shape)
+                        .background(if (sel) p.fill else Color.Transparent)
+                        .clickable(role = Role.Tab) { onSelect(t) }
+                        .semantics { this.selected = sel },
                     horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(t.icon, contentDescription = null, tint = if (sel) p.accent else p.label2, modifier = Modifier.size(26.dp))
-                    Text(t.label, style = Type.caption2, color = if (sel) p.accent else p.label2)
+                    Icon(if (sel) t.on else t.off, null, tint = if (sel) p.accentText else p.label2, modifier = Modifier.size(24.dp))
+                    Text(t.label, style = Type.caption2, color = if (sel) p.accentText else p.label2)
                 }
             }
         }

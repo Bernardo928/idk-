@@ -16,13 +16,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /** Manual DI: one instance of each service for the whole app. */
-class LocalLlmApp : Application() {
+open class LocalLlmApp : Application() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val settings by lazy { SettingsRepository(this) }
     val device by lazy { DeviceProfile.read(this) }
     val models by lazy { ModelRepository(this) }
     val engines by lazy {
-        val libDir = applicationInfo.nativeLibraryDir
+        val libDir = applicationInfo.nativeLibraryDir.orEmpty() // null under Robolectric
         EngineManager(models, device, { LlamaCppEngine(libDir) }, MagnitudeEngine(libDir, cacheDir))
     }
     val terminals by lazy { TerminalManager(this, TerminalCommands(models, engines, settings, device)) }

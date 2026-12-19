@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,31 +55,38 @@ fun ChatScreen(vm: ChatViewModel, openModels: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(p.background)) {
-        // Top bar: model picker + engine status
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Dim.l, vertical = Dim.s),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        // Top bar: model name centered (tap to switch), new chat on the right.
+        Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = Dim.s)) {
             var menu by remember { mutableStateOf(false) }
-            Box(Modifier.weight(1f)) {
+            Box(Modifier.align(Alignment.Center)) {
                 Row(
-                    Modifier.clip(CircleShape).background(p.fill)
+                    Modifier.clip(CircleShape)
                         .clickable(enabled = installed.size > 1, role = Role.DropdownList) { menu = true }
                         .padding(horizontal = Dim.m, vertical = Dim.s),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     StatusDot(engine, active?.id)
                     Spacer(Modifier.width(Dim.s))
-                    Text(
-                        active?.spec?.name ?: "Nenhum modelo", style = Type.headline, color = p.label,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp),
-                    )
-                    if (installed.size > 1) Icon(Icons.Rounded.UnfoldMore, null, tint = p.label2, modifier = Modifier.size(18.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            active?.spec?.name ?: "Chat", style = Type.headline, color = p.label,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp),
+                        )
+                        active?.let { Text(it.quant.type + " · no celular", style = Type.caption, color = p.label2) }
+                    }
+                    if (installed.size > 1) {
+                        Spacer(Modifier.width(Dim.xs))
+                        Icon(Icons.Rounded.UnfoldMore, "Trocar modelo", tint = p.label2, modifier = Modifier.size(18.dp))
+                    }
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenu(
+                    expanded = menu, onDismissRequest = { menu = false },
+                    shape = RoundedCornerShape(Dim.radiusM), containerColor = p.cell,
+                ) {
                     installed.forEach { m ->
                         DropdownMenuItem(
-                            text = { Text("${m.spec.name} · ${m.quant.type}") },
+                            text = { Text("${m.spec.name} · ${m.quant.type}", style = Type.body, color = p.label) },
+                            trailingIcon = { if (m.id == active?.id) Icon(Icons.Rounded.Check, null, tint = p.accentText) },
                             onClick = { vm.selectModel(m.id); menu = false },
                         )
                     }
@@ -86,8 +94,9 @@ fun ChatScreen(vm: ChatViewModel, openModels: () -> Unit) {
             }
             if (vm.messages.isNotEmpty()) {
                 Icon(
-                    Icons.Rounded.EditNote, "Nova conversa", tint = p.accent,
-                    modifier = Modifier.size(Dim.touch).clip(CircleShape).clickable { vm.clear() }.padding(Dim.m),
+                    Icons.Rounded.EditNote, "Nova conversa", tint = p.accentText,
+                    modifier = Modifier.align(Alignment.CenterEnd).size(Dim.touch).clip(CircleShape)
+                        .clickable { vm.clear() }.padding(Dim.m),
                 )
             }
         }
@@ -102,8 +111,12 @@ fun ChatScreen(vm: ChatViewModel, openModels: () -> Unit) {
                 Column(Modifier.align(Alignment.Center).padding(Dim.xxl), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.AutoAwesome, null, tint = p.accent, modifier = Modifier.size(40.dp))
                     Spacer(Modifier.height(Dim.m))
-                    Text("Tudo roda no seu celular.", style = Type.title3, color = p.label)
-                    Text("Sem internet, sem enviar nada para fora.", style = Type.subhead, color = p.label2)
+                    Text("Tudo roda no seu celular", style = Type.title3, color = p.label, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(Dim.xs))
+                    Text(
+                        "Funciona sem internet. Nada do que você escreve sai do aparelho.",
+                        style = Type.subhead, color = p.label2, textAlign = TextAlign.Center,
+                    )
                 }
             }
             LazyColumn(
@@ -126,6 +139,11 @@ fun ChatScreen(vm: ChatViewModel, openModels: () -> Unit) {
         }
 
         InputBar(generating, onSend = vm::send, onStop = vm::stop)
+        Text(
+            "A IA pode errar. Confira informações importantes.",
+            style = Type.caption, color = p.label2, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(bottom = Dim.xs),
+        )
     }
 }
 
@@ -233,13 +251,13 @@ private fun EmptyState(openModels: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(Icons.Rounded.Memory, null, tint = p.accent, modifier = Modifier.size(48.dp))
+        Icon(Icons.Rounded.AutoAwesome, null, tint = p.accent, modifier = Modifier.size(48.dp))
         Spacer(Modifier.height(Dim.l))
-        Text("Nenhum modelo instalado", style = Type.title3, color = p.label)
+        Text("Nenhum modelo instalado", style = Type.title3, color = p.label, textAlign = TextAlign.Center)
         Spacer(Modifier.height(Dim.s))
         Text(
-            "Instale um dos modelos recomendados. Eles rodam só com CPU em celulares com 8 GB de RAM.",
-            style = Type.subhead, color = p.label2,
+            "Instale um dos modelos recomendados. Eles rodam só com o processador, em celulares com 8 GB de RAM.",
+            style = Type.subhead, color = p.label2, textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(Dim.xl))
         FilledButton("Ver modelos", openModels)

@@ -7,6 +7,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,6 +15,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,7 +41,10 @@ fun BestBadge(modifier: Modifier = Modifier) {
         "Melhor",
         style = Type.caption2,
         color = Color.White,
+        maxLines = 1,
+        softWrap = false,
         modifier = modifier
+            .wrapContentWidth(unbounded = true)
             .clip(CircleShape)
             .background(p.accentFill)
             .padding(horizontal = 8.dp, vertical = 3.dp)
@@ -61,10 +66,10 @@ fun LargeTitle(text: String, modifier: Modifier = Modifier, trailing: @Composabl
 @Composable
 fun SectionHeader(text: String) {
     Text(
-        text.uppercase(),
-        style = Type.footnote,
-        color = LocalPalette.current.label2,
-        modifier = Modifier.padding(start = Dim.l + Dim.l, end = Dim.l, top = Dim.xxl, bottom = Dim.s),
+        text,
+        style = Type.subhead.copy(fontWeight = FontWeight.SemiBold),
+        color = LocalPalette.current.label,
+        modifier = Modifier.padding(start = Dim.l + Dim.xs, end = Dim.l, top = Dim.xxl, bottom = Dim.s),
     )
 }
 
@@ -74,7 +79,7 @@ fun SectionFooter(text: String) {
         text,
         style = Type.footnote,
         color = LocalPalette.current.label2,
-        modifier = Modifier.padding(start = Dim.l + Dim.l, end = Dim.l + Dim.l, top = Dim.s),
+        modifier = Modifier.padding(start = Dim.l + Dim.xs, end = Dim.l + Dim.xs, top = Dim.s),
     )
 }
 
@@ -150,18 +155,20 @@ fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit, label: String) {
     )
     Box(
         Modifier
-            .size(width = 51.dp, height = 31.dp)
-            .clip(CircleShape)
-            .background(track)
-            .clickable(role = Role.Switch) { onChange(!checked) }
+            .size(width = 59.dp, height = Dim.touch)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() }, indication = null,
+                role = Role.Switch,
+            ) { onChange(!checked) }
             .semantics {
                 contentDescription = label
                 stateDescription = if (checked) "ligado" else "desligado"
             },
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier.padding(start = offset, top = 2.dp).size(27.dp).clip(CircleShape).background(Color.White)
-        )
+        Box(Modifier.size(width = 51.dp, height = 31.dp).clip(CircleShape).background(track)) {
+            Box(Modifier.padding(start = offset, top = 2.dp).size(27.dp).clip(CircleShape).background(Color.White))
+        }
     }
 }
 

@@ -11,8 +11,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -120,7 +118,7 @@ fun SettingsScreen(app: LocalLlmApp) {
                     )
                 }
                 RowSeparator(inset = false)
-                SliderRow("Temperatura", s.temperature, 0f..1.5f, "%.2f".format(s.temperature)) { v ->
+                SliderRow("Temperatura", s.temperature, 0f..1.5f, Fmt.dec(s.temperature)) { v ->
                     scope.launch { repo.setTemperature(v) }
                 }
                 RowSeparator(inset = false)
@@ -159,10 +157,10 @@ fun SettingsScreen(app: LocalLlmApp) {
         }
 
         // About
-        item { SectionHeader("Sobre este aparelho") }
+        item { SectionHeader("Este celular") }
         item {
             Grouped {
-                InfoRow("RAM", "%.1f GB".format(device.totalRamGb))
+                InfoRow("RAM", Fmt.gb1(device.totalRamGb))
                 RowSeparator(inset = false)
                 InfoRow("Núcleos", "${device.cores} (${device.bigCores} rápidos usados)")
                 RowSeparator(inset = false)
@@ -215,11 +213,7 @@ private fun SliderRow(title: String, value: Float, range: ClosedFloatingPointRan
             Text(title, style = Type.body, color = p.label, modifier = Modifier.weight(1f))
             Text(valueLabel, style = Type.body, color = p.label2)
         }
-        Slider(
-            value = local, onValueChange = { local = it }, onValueChangeFinished = { onChange(local) },
-            valueRange = range,
-            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = p.accent, inactiveTrackColor = p.fill),
-        )
+        AppSlider(local, { local = it }, { onChange(local) }, range, title)
     }
 }
 

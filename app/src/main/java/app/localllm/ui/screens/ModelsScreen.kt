@@ -1,17 +1,14 @@
 package app.localllm.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -21,11 +18,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.localllm.models.*
-import app.localllm.terminal.TerminalCommands.Companion.gb
 import app.localllm.ui.components.*
 import app.localllm.ui.theme.Dim
 import app.localllm.ui.theme.LocalPalette
@@ -39,62 +34,77 @@ fun ModelsScreen(vm: ModelsViewModel, openTerminal: (String) -> Unit, openChat: 
     val recommended = remember { vm.catalog.filter { it.preinstalled } }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var toDelete by remember { mutableStateOf<InstalledModel?>(null) }
+    // Quantization the person picked, per model; starts at the installed one or "Melhor".
+    val chosen = remember { mutableStateMapOf<String, String>() }
 
-    LazyColumn(Modifier.fillMaxSize().background(p.background), contentPadding = PaddingValues(bottom = Dim.xxxl)) {
+    LazyColumn(Modifier.fillMaxSize().background(p.background), contentPadding = PaddingValues(bottom = Dim.xxl)) {
         item(key = "title") { LargeTitle("Modelos") }
-
         item(key = "device") {
             Text(
-                "Seu aparelho: %.1f GB de RAM · %d núcleos rápidos".format(vm.device.totalRamGb, vm.device.bigCores),
-                style = Type.footnote, color = p.label2, modifier = Modifier.padding(horizontal = Dim.l + Dim.xs),
+                "Este celular: ${Fmt.gb1(vm.device.totalRamGb)} de RAM · ${vm.device.bigCores} núcleos rápidos",
+                style = Type.subhead, color = p.label2,
+                modifier = Modifier.padding(start = Dim.l + Dim.xs, end = Dim.l, bottom = Dim.l),
             )
         }
 
-        item(key = "rec-header") { SectionHeader("Recomendados para 8 GB, sem GPU") }
-
-        // The two default models, as two tabs, each with an "Instalar?" button.
+        // The two default models: two tabs (segmented control), one card, one "Instalar?" button.
         item(key = "tabs") {
-            Row(Modifier.padding(horizontal = Dim.l), horizontalArrangement = Arrangement.spacedBy(Dim.m)) {
-                recommended.forEachIndexed { i, spec ->
-                    val stateFlow = remember(spec.id) { vm.state(spec.id) }
-                    ModelTab(
-                        spec = spec,
-                        selected = tab == i,
-                        best = vm.best(spec),
-                        installed = installed.firstOrNull { it.id == spec.id },
-                        state = stateFlow,
-                        onSelect = { tab = i },
-                        onInstall = { q -> vm.install(spec, q) },
-                        onUse = { vm.use(spec.id); openChat() },
-                        onCancel = { vm.cancel(spec.id) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
+            Segmented(
+                options = recommended.indices.toList(), selected = tab,
+                label = { recommended[it].name }, onSelect = { tab = it },
+                modifier = Modifier.padding(horizontal = Dim.l),
+            )
         }
 
         recommended.getOrNull(tab)?.let { spec ->
-            item(key = "detail-${spec.id}") { QuantList(vm, spec, installed.firstOrNull { it.id == spec.id }) }
+            val inst = installed.firstOrNull { it.id == spec.id }
+            val best = vm.best(spec)
+            val pick = spec.quants.firstOrNull { it.file == chosen[spec.id] } ?: inst?.quant ?: best
+            item(key = "card-${spec.id}") {
+                val state = remember(spec.id) { vm.state(spec.id) }
+                ModelCard(
+                    spec, pick, isBest = pick != null && pick.file == best?.file, installed = inst, state = state,
+                    onInstall = { q -> vm.install(spec, q) },
+                    onUse = { vm.use(spec.id); openChat() },
+                    onCancel = { vm.cancel(spec.id) },
+                )
+            }
+            item(key = "quants-${spec.id}") {
+                SectionHeader("Quantizações")
+                Grouped {
+                    spec.quants.forEachIndexed { i, q ->
+                        if (i > 0) RowSeparator(inset = false)
+                        QuantRow(
+                            q, isBest = q.file == best?.file, isInstalled = inst?.quant?.file == q.file,
+                            fits = vm.fits(spec, q), selected = pick?.file == q.file,
+                        ) { chosen[spec.id] = q.file }
+                    }
+                }
+                SectionFooter("Melhor: a de maior qualidade que cabe na RAM deste celular. Toque em outra para trocar.")
+            }
         }
 
-        item(key = "inst-header") { SectionHeader("Instalados") }
-        item(key = "installed") {
+        item(key = "inst") {
+            SectionHeader("Instalados")
             Grouped {
                 if (installed.isEmpty()) {
-                    SettingRow("Nenhum modelo instalado ainda", icon = Icons.Rounded.Inventory2, iconTint = p.label2)
+                    Text(
+                        "Nenhum modelo ainda. Toque em Instalar? acima.", style = Type.body, color = p.label2,
+                        modifier = Modifier.padding(horizontal = Dim.l, vertical = 14.dp),
+                    )
                 }
                 installed.forEachIndexed { i, m ->
                     if (i > 0) RowSeparator()
                     val active = settings?.activeModelId == m.id || (settings?.activeModelId == null && i == 0)
                     SettingRow(
                         title = m.spec.name,
-                        subtitle = "${m.quant.type} · ${gb(m.quant.sizeBytes)}${if (active) " · em uso" else ""}",
-                        icon = Icons.Rounded.Memory,
+                        subtitle = "${m.quant.type} · ${Fmt.gb(m.quant.sizeBytes)}${if (active) " · em uso" else ""}",
+                        icon = Icons.Rounded.AutoAwesome,
                         iconTint = if (active) p.green else p.accent,
                         onClick = { vm.use(m.id); openChat() },
                     ) {
                         Icon(
-                            Icons.Rounded.Terminal, "Terminal de ${m.spec.name}", tint = p.accent,
+                            Icons.Rounded.Terminal, "Abrir terminal de ${m.spec.name}", tint = p.accentText,
                             modifier = Modifier.size(Dim.touch).clip(CircleShape).clickable { openTerminal(m.id) }.padding(Dim.m),
                         )
                         Icon(
@@ -106,13 +116,13 @@ fun ModelsScreen(vm: ModelsViewModel, openTerminal: (String) -> Unit, openChat: 
             }
         }
 
-        item(key = "add-header") { SectionHeader("Adicionar outro modelo") }
         item(key = "add") {
+            SectionHeader("Outros modelos")
             Grouped {
                 SettingRow(
-                    "Abrir terminal",
+                    "Adicionar pelo terminal",
                     subtitle = "pull <link .gguf do Hugging Face>",
-                    icon = Icons.Rounded.Terminal, iconTint = p.label2.copy(alpha = 1f),
+                    icon = Icons.Rounded.Terminal, iconTint = p.label2,
                     onClick = { openTerminal(recommended.firstOrNull()?.id ?: "") },
                 ) { Icon(Icons.Rounded.ChevronRight, null, tint = p.label2) }
             }
@@ -121,141 +131,143 @@ fun ModelsScreen(vm: ModelsViewModel, openTerminal: (String) -> Unit, openChat: 
     }
 
     vm.confirm.value?.let { pending ->
-        AlertDialog(
-            onDismissRequest = { vm.confirm.value = null },
-            icon = { Icon(Icons.Rounded.Eco, null, tint = p.green) },
-            title = { Text("Economia de dados ligada") },
-            text = {
-                Text("Você está em dados móveis ou numa rede medida. ${pending.spec.name} ${pending.quant.type} tem ${gb(pending.quant.sizeBytes)}.")
-            },
-            confirmButton = { TextButton(onClick = { vm.resolve(useMobileData = false) }) { Text("Esperar Wi-Fi") } },
-            dismissButton = { TextButton(onClick = { vm.resolve(useMobileData = true) }) { Text("Usar dados móveis", color = p.red) } },
-            containerColor = p.cell, titleContentColor = p.label, textContentColor = p.label2,
+        AppAlert(
+            title = "Baixar com dados móveis?",
+            message = "${pending.spec.name} ${pending.quant.type} tem ${Fmt.gb(pending.quant.sizeBytes)}. " +
+                "A economia de dados está ligada.",
+            actions = listOf(
+                AlertAction("Usar dados") { vm.resolve(useMobileData = true) },
+                AlertAction("Esperar Wi-Fi", bold = true) { vm.resolve(useMobileData = false) },
+            ),
+            onDismiss = { vm.confirm.value = null },
         )
     }
 
     toDelete?.let { m ->
-        AlertDialog(
-            onDismissRequest = { toDelete = null },
-            title = { Text("Apagar ${m.spec.name}?") },
-            text = { Text("Libera ${gb(m.quant.sizeBytes)}. A conversa e os ajustes deste modelo também saem.") },
-            confirmButton = { TextButton(onClick = { vm.delete(m.id); toDelete = null }) { Text("Apagar", color = p.red) } },
-            dismissButton = { TextButton(onClick = { toDelete = null }) { Text("Cancelar") } },
-            containerColor = p.cell, titleContentColor = p.label, textContentColor = p.label2,
+        AppAlert(
+            title = "Apagar ${m.spec.name}?",
+            message = "Libera ${Fmt.gb(m.quant.sizeBytes)}. A conversa e os ajustes deste modelo também são apagados.",
+            actions = listOf(
+                AlertAction("Cancelar", bold = true) { toDelete = null },
+                AlertAction("Apagar", destructive = true) { vm.delete(m.id); toDelete = null },
+            ),
+            onDismiss = { toDelete = null },
         )
     }
 }
 
 @Composable
-private fun ModelTab(
+private fun ModelCard(
     spec: ModelSpec,
-    selected: Boolean,
-    best: QuantFile?,
+    pick: QuantFile?,
+    isBest: Boolean,
     installed: InstalledModel?,
     state: kotlinx.coroutines.flow.Flow<DownloadState>,
-    onSelect: () -> Unit,
     onInstall: (QuantFile) -> Unit,
     onUse: () -> Unit,
     onCancel: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val p = LocalPalette.current
     val st by state.collectAsStateWithLifecycle(DownloadState.Idle)
-    Column(
-        modifier
-            .clip(Dim.cellShape)
-            .background(p.cell)
-            .then(if (selected) Modifier.border(2.dp, p.accent, Dim.cellShape) else Modifier)
-            .clickable(role = Role.Tab, onClick = onSelect)
-            .semantics { this.selected = selected }
-            .padding(Dim.m),
-    ) {
-        Text(spec.name, style = Type.headline, color = p.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text("${spec.family} · ${spec.params}", style = Type.footnote, color = p.label2)
-        Spacer(Modifier.height(Dim.s))
-        if (best != null) {
+    Grouped(Modifier.padding(top = Dim.m)) {
+        Column(Modifier.padding(Dim.l)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${best.type} · ${gb(best.sizeBytes)}", style = Type.footnote, color = p.label2)
-                Spacer(Modifier.width(6.dp))
-                BestBadge()
+                IconTile(Icons.Rounded.AutoAwesome, p.accentFill, size = 44)
+                Spacer(Modifier.width(Dim.m))
+                Column(Modifier.weight(1f)) {
+                    Text(spec.name, style = Type.title3, color = p.label)
+                    Text("${spec.params} parâmetros · ${spec.license}", style = Type.footnote, color = p.label2)
+                }
+            }
+            Spacer(Modifier.height(Dim.m))
+            Text(spec.summary, style = Type.subhead, color = p.label2)
+        }
+        RowSeparator(inset = false)
+        if (pick != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Dim.l, vertical = Dim.m),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Quantização", style = Type.body, color = p.label, modifier = Modifier.weight(1f))
+                Text(pick.type, style = Type.body.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+                if (isBest) { Spacer(Modifier.width(Dim.s)); BestBadge() }
+            }
+            RowSeparator(inset = false)
+            Row(Modifier.fillMaxWidth().padding(horizontal = Dim.l, vertical = Dim.m)) {
+                Text("Download", style = Type.body, color = p.label, modifier = Modifier.weight(1f))
+                Text(Fmt.gb(pick.sizeBytes), style = Type.body, color = p.label2)
             }
         }
-        Spacer(Modifier.height(Dim.m))
-        when {
-            st is DownloadState.Running -> DownloadProgress((st as DownloadState.Running).fraction, onCancel)
-            st is DownloadState.WaitingWifi -> Column {
-                Text("Aguardando Wi-Fi…", style = Type.footnote, color = p.label2)
-                TextButton(onClick = onCancel, contentPadding = PaddingValues(0.dp)) { Text("Cancelar", color = p.red) }
-            }
-            installed != null -> FilledButton("Usar", onUse, Modifier.fillMaxWidth(), color = p.green)
-            else -> {
-                FilledButton("Instalar?", { best?.let(onInstall) }, Modifier.fillMaxWidth(), enabled = best != null)
-                if (st is DownloadState.Failed) Text((st as DownloadState.Failed).message, style = Type.caption, color = p.red)
-            }
-        }
-    }
-}
-
-@Composable
-private fun DownloadProgress(fraction: Float, onCancel: () -> Unit) {
-    val p = LocalPalette.current
-    Column {
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(p.fill)) {
-            Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(p.accent))
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${(fraction * 100).toInt()}%", style = Type.footnote, color = p.label2, modifier = Modifier.weight(1f))
-            TextButton(onClick = onCancel) { Text("Cancelar", color = p.red) }
-        }
-    }
-}
-
-@Composable
-private fun QuantList(vm: ModelsViewModel, spec: ModelSpec, installed: InstalledModel?) {
-    val p = LocalPalette.current
-    val best = vm.best(spec)
-    var chosen by remember(spec.id, best) { mutableStateOf(installed?.quant?.file ?: best?.file) }
-    Column {
-        SectionHeader("Quantizações de ${spec.name}")
-        Grouped {
-            spec.quants.forEachIndexed { i, q ->
-                if (i > 0) RowSeparator(inset = false)
-                val fits = vm.fits(spec, q)
-                val sel = chosen == q.file
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = Dim.touch)
-                        .clickable(role = Role.RadioButton) { chosen = q.file }
-                        .semantics { selected = sel }
-                        .padding(horizontal = Dim.l, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(q.type, style = Type.body.copy(fontWeight = FontWeight.SemiBold), color = p.label)
-                            if (q.file == best?.file) { Spacer(Modifier.width(Dim.s)); BestBadge() }
-                            if (installed?.quant?.file == q.file) {
-                                Spacer(Modifier.width(Dim.s))
-                                Text("instalado", style = Type.caption2, color = p.green)
-                            }
-                        }
+        Column(Modifier.padding(start = Dim.l, end = Dim.l, bottom = Dim.l, top = Dim.xs)) {
+            val s = st
+            when {
+                s is DownloadState.Running -> {
+                    ProgressBar(s.fraction)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "${gb(q.sizeBytes)} · ${q.quant?.note.orEmpty()}" + if (!fits) " · não cabe na RAM" else "",
-                            style = Type.footnote, color = if (fits) p.label2 else p.red,
+                            "Baixando… ${(s.fraction * 100).toInt()}% de ${Fmt.gb(s.total)}",
+                            style = Type.footnote, color = p.label2, modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "Cancelar", style = Type.body, color = p.red,
+                            modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onCancel)
+                                .padding(horizontal = Dim.s, vertical = Dim.m),
                         )
                     }
-                    if (sel) Icon(Icons.Rounded.Check, "Selecionada", tint = p.accent)
+                }
+                s is DownloadState.WaitingWifi -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Wifi, null, tint = p.label2, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(Dim.s))
+                    Text("Esperando Wi-Fi para baixar", style = Type.footnote, color = p.label2, modifier = Modifier.weight(1f))
+                    Text(
+                        "Cancelar", style = Type.body, color = p.red,
+                        modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onCancel)
+                            .padding(horizontal = Dim.s, vertical = Dim.m),
+                    )
+                }
+                installed != null && installed.quant.file == pick?.file ->
+                    FilledButton("Conversar", onUse, Modifier.fillMaxWidth(), color = p.green)
+                installed != null && pick != null ->
+                    FilledButton("Trocar para ${pick.type}", { onInstall(pick) }, Modifier.fillMaxWidth())
+                else -> {
+                    FilledButton("Instalar?", { pick?.let(onInstall) }, Modifier.fillMaxWidth(), enabled = pick != null)
+                    if (s is DownloadState.Failed) {
+                        Spacer(Modifier.height(Dim.s))
+                        Text("Não foi possível baixar: ${s.message}. Toque em Instalar? para tentar de novo.", style = Type.footnote, color = p.red)
+                    }
                 }
             }
         }
-        val q = spec.quants.firstOrNull { it.file == chosen }
-        if (q != null && installed?.quant?.file != q.file) {
-            Row(Modifier.padding(horizontal = Dim.l, vertical = Dim.m)) {
-                FilledButton(
-                    if (installed == null) "Instalar? ${q.type}" else "Trocar para ${q.type}",
-                    { vm.install(spec, q) }, Modifier.fillMaxWidth(),
-                )
+    }
+}
+
+@Composable
+private fun QuantRow(q: QuantFile, isBest: Boolean, isInstalled: Boolean, fits: Boolean, selected: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Dim.touch)
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .semantics { this.selected = selected }
+            .padding(horizontal = Dim.l, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(q.type, style = Type.body, color = if (fits) p.label else p.label2)
+                if (isBest) { Spacer(Modifier.width(Dim.s)); BestBadge() }
+                if (isInstalled) {
+                    Spacer(Modifier.width(Dim.s))
+                    Icon(Icons.Rounded.CheckCircle, "Instalada", tint = p.green, modifier = Modifier.size(16.dp))
+                }
             }
+            Text(
+                "${Fmt.gb(q.sizeBytes)} · " + if (fits) q.quant?.note.orEmpty() else "Não cabe na RAM deste celular",
+                style = Type.footnote, color = if (fits) p.label2 else p.red,
+            )
         }
-        SectionFooter(spec.summary + " Licença: " + spec.license + ".")
+        if (selected) {
+            Spacer(Modifier.width(Dim.s))
+            Icon(Icons.Rounded.Check, "Selecionada", tint = p.accentText)
+        }
     }
 }

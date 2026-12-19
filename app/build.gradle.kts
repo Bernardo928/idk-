@@ -3,7 +3,11 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.roborazzi)
 }
+
+// -PnoNative: skips the C++ build (UI work and screenshot tests need no NDK).
+val noNative = providers.gradleProperty("noNative").isPresent
 
 android {
     namespace = "app.localllm"
@@ -18,7 +22,7 @@ android {
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
 
         ndk { abiFilters += "arm64-v8a" }
-        externalNativeBuild {
+        if (!noNative) externalNativeBuild {
             cmake {
                 arguments += listOf(
                     "-DCMAKE_BUILD_TYPE=Release",
@@ -40,7 +44,7 @@ android {
         }
     }
 
-    externalNativeBuild {
+    if (!noNative) externalNativeBuild {
         cmake {
             path("src/main/cpp/CMakeLists.txt")
             version = "3.31.6"
@@ -86,7 +90,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 kotlin { jvmToolchain(17) }
@@ -117,4 +124,12 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
+    // UI screenshots (Robolectric + Roborazzi): ./gradlew -PnoNative :app:recordRoborazziDebug
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.roborazzi.junit.rule)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
