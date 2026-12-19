@@ -19,7 +19,11 @@ object QuantAdvisor {
     const val RAM_BUDGET_FRACTION = 0.6
     private const val OVERHEAD_BYTES = 350L * 1024 * 1024
 
-    /** Estimated resident memory for a model + KV cache at [ctx] tokens. */
+    /**
+     * Estimated resident memory for a model + KV cache at [ctx] tokens.
+     * layers/kvHeads/headDim in the catalog count attention layers only
+     * (hybrid models like Qwen3.5 keep a small fixed recurrent state instead).
+     */
     fun estimateRamBytes(spec: ModelSpec, q: QuantFile, ctx: Int, liteMode: Boolean = false): Long {
         val kvBytesPerElem = if (liteMode) 1.07 else 2.0 // q8_0 vs f16
         val kv = (2.0 * spec.layers * spec.kvHeads * spec.headDim * ctx * kvBytesPerElem).toLong()

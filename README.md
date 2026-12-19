@@ -3,7 +3,7 @@
 App Android que roda LLMs **no próprio celular**, offline, só com CPU.
 
 - **Chat** com streaming, histórico por modelo e velocidade em tokens/s.
-- **Modelos**: os 2 recomendados (Qwen3 4B Instruct e Llama 3.2 3B Instruct, feitos para 8 GB de RAM sem GPU) aparecem como 2 abas com o botão **Instalar?**. Cada um mostra todas as quantizações, e a recomendada ganha a pílula azul **Melhor**.
+- **Modelos**: os 2 recomendados (**Qwen3.5 4B** e **Gemma 4 E2B**, ambos Apache-2.0, escolhidos para 8 GB de RAM sem GPU) aparecem como 2 abas com o botão **Instalar?**. Cada um mostra todas as quantizações, e a recomendada ganha a pílula azul **Melhor**.
 - **Terminal isolado por modelo** (bibliotecas de terminal do Termux): cada modelo tem pasta, HOME, histórico, variáveis e ajustes próprios.
 - **Temas**: Claro, **Escuro (padrão)**, Cinza e OLED (preto puro, para economizar bateria em telas OLED/AMOLED).
 - **Economia de dados** 🍃 ligada por padrão: downloads só no Wi-Fi, a não ser que você confirme.
@@ -20,6 +20,15 @@ O APK é compilado no GitHub Actions (workflow **Android APK**):
 Tags `v*` também publicam o APK numa Release.
 
 Requisitos: Android 8.0+ e processador **arm64** (quase todo celular atual).
+
+## Modelos padrão
+
+| Modelo | Melhor em 8 GB | Arquivo | Por quê |
+| --- | --- | --- | --- |
+| Qwen3.5 4B | Q4_K_M | 2,74 GB | O 4B mais recomendado para 8 GB em 2026. Pode mostrar o raciocínio (fica recolhido no chat). |
+| Gemma 4 E2B | Q4_K_M | 3,11 GB | Calcula como 2B, então é rápido. O arquivo é maior por causa dos embeddings por camada. |
+
+Os tamanhos e links são conferidos no CI (job `check-models`).
 
 ## Como a pílula "Melhor" é escolhida
 

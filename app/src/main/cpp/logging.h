@@ -11,7 +11,7 @@
 #include <android/log.h>
 
 #ifndef LOG_TAG
-#define LOG_TAG "ai-chat"
+#define LOG_TAG "localllm"
 #endif
 
 #ifndef LOG_MIN_LEVEL
@@ -22,8 +22,9 @@
 #endif
 #endif
 
+// __android_log_is_loggable só existe na API 30+; minSdk é 26, então filtra por nível.
 static inline int ai_should_log(int prio) {
-    return __android_log_is_loggable(prio, LOG_TAG, LOG_MIN_LEVEL);
+    return prio >= LOG_MIN_LEVEL;
 }
 
 #if LOG_MIN_LEVEL <= ANDROID_LOG_VERBOSE

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.localllm.chat.ChatMessage
 import app.localllm.chat.ChatViewModel
+import app.localllm.chat.Thinking
 import app.localllm.engine.EngineState
 import app.localllm.ui.components.FilledButton
 import app.localllm.ui.theme.Dim
@@ -144,20 +145,43 @@ private fun StatusDot(state: EngineState, activeId: String?) {
 private fun Bubble(m: ChatMessage, streaming: Boolean) {
     val p = LocalPalette.current
     val user = m.role == "user"
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (user) Arrangement.End else Arrangement.Start) {
-        val text = m.text.value
-        SelectionContainer {
-            Text(
-                text = if (text.isEmpty() && streaming) "…" else text,
-                style = Type.body,
-                color = if (user) Color.White else p.label,
-                modifier = Modifier
-                    .widthIn(max = 320.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (user) p.userBubble else p.botBubble)
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-            )
+    val raw = m.text.value
+    val (thinking, answer) = if (user) "" to raw else Thinking.split(raw)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
+        if (thinking.isNotEmpty()) ThinkingBlock(thinking, inProgress = streaming && answer.isEmpty())
+        if (answer.isNotEmpty() || (streaming && thinking.isEmpty())) {
+            SelectionContainer {
+                Text(
+                    text = answer.ifEmpty { "…" },
+                    style = Type.body,
+                    color = if (user) Color.White else p.label,
+                    modifier = Modifier
+                        .widthIn(max = 320.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (user) p.userBubble else p.botBubble)
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                )
+            }
         }
+    }
+}
+
+/** Model reasoning, collapsed by default. */
+@Composable
+private fun ThinkingBlock(text: String, inProgress: Boolean) {
+    val p = LocalPalette.current
+    var open by remember { mutableStateOf(false) }
+    Column(
+        Modifier.widthIn(max = 320.dp).padding(bottom = 4.dp).clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button) { open = !open }.padding(horizontal = 6.dp, vertical = 4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Psychology, null, tint = p.label2, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(if (inProgress) "Raciocinando…" else "Raciocínio", style = Type.footnote, color = p.label2)
+            Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) "Recolher" else "Expandir", tint = p.label2, modifier = Modifier.size(16.dp))
+        }
+        if (open) Text(text, style = Type.footnote, color = p.label2, modifier = Modifier.padding(top = 4.dp))
     }
 }
 

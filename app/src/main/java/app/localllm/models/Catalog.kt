@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 /** GGUF quantization types, ordered from lowest to highest quality. */
 enum class QuantType(val label: String, val bitsPerWeight: Double, val note: String) {
     Q2_K("Q2_K", 2.6, "Mínima. Perde muita qualidade."),
+    UD_Q2_K_XL("UD-Q2_K_XL", 3.0, "Mínima dinâmica (Unsloth). Perde qualidade."),
     Q3_K_M("Q3_K_M", 3.9, "Pequena. Para pouca RAM."),
     Q4_0("Q4_0", 4.5, "Rápida em ARM (repack automático)."),
     Q4_K_M("Q4_K_M", 4.8, "Ponto ideal entre qualidade e velocidade."),

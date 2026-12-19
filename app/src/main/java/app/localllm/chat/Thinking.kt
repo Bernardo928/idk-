@@ -1,0 +1,23 @@
+package app.localllm.chat
+
+/** Splits a reply into (reasoning, answer) when the model wraps reasoning in <think>…</think>. */
+object Thinking {
+    private const val OPEN = "<think>"
+    private const val CLOSE = "</think>"
+
+    fun split(text: String): Pair<String, String> {
+        val t = text.trimStart()
+        if (!t.startsWith(OPEN)) {
+            // Some templates open the block in the prompt: the reply then only has the closing tag.
+            val close = t.indexOf(CLOSE)
+            return if (close >= 0) t.substring(0, close).trim() to t.substring(close + CLOSE.length).trimStart()
+            else "" to text
+        }
+        val body = t.removePrefix(OPEN)
+        val close = body.indexOf(CLOSE)
+        return if (close < 0) body.trim() to "" else body.substring(0, close).trim() to body.substring(close + CLOSE.length).trimStart()
+    }
+
+    /** What goes back into the model's context: the answer only. */
+    fun answer(text: String) = split(text).second
+}

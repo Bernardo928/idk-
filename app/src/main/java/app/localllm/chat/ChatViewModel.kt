@@ -76,7 +76,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val model = activeModel.value ?: return
         val s = settings.value ?: return
         if (text.isBlank() || generating.value) return
-        val history = messages.map { it.role to it.text.value }
+        // Reasoning (<think>) is not fed back: it would only fill the context.
+        val history = messages.map { it.role to if (it.role == "assistant") Thinking.answer(it.text.value) else it.text.value }
         messages += ChatMessage(nextId++, "user", text.trim())
         val reply = ChatMessage(nextId++, "assistant", "")
         messages += reply

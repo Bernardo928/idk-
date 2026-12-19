@@ -9,8 +9,8 @@ import java.io.File
 
 class QuantAdvisorTest {
     private val catalog = CatalogParser.parse(File("src/main/assets/catalog.json").readText())
-    private val qwen = catalog.models.first { it.id.startsWith("qwen3-4b") }
-    private val llama = catalog.models.first { it.id.startsWith("llama-3.2-3b") }
+    private val qwen = catalog.models.first { it.id.startsWith("qwen3.5-4b") }
+    private val gemma = catalog.models.first { it.id.startsWith("gemma-4-e2b") }
     private fun gib(x: Double) = (x * 1024 * 1024 * 1024).toLong()
 
     @Test fun catalogHasTwoPreinstalledModelsWithAllQuants() {
@@ -22,7 +22,7 @@ class QuantAdvisorTest {
     @Test fun eightGbPhonePicksQ4KM() {
         // An "8 GB" phone reports about 7.4 GiB.
         assertEquals("Q4_K_M", QuantAdvisor.best(qwen, gib(7.4), 4096, false)?.type)
-        assertEquals("Q4_K_M", QuantAdvisor.best(llama, gib(7.4), 4096, false)?.type)
+        assertEquals("Q4_K_M", QuantAdvisor.best(gemma, gib(7.4), 4096, false)?.type)
     }
 
     @Test fun twelveGbPhonePicksQ5KM() {
@@ -30,13 +30,14 @@ class QuantAdvisorTest {
     }
 
     @Test fun sixGbPhonePicksQ40() {
-        assertEquals("Q4_0", QuantAdvisor.best(llama, gib(5.5), 2048, false)?.type)
+        assertEquals("Q4_0", QuantAdvisor.best(gemma, gib(5.5), 2048, false)?.type)
+        assertEquals("Q4_0", QuantAdvisor.best(qwen, gib(5.5), 2048, false)?.type)
     }
 
     @Test fun fourGbPhoneFallsToSmallestThatFits() {
         val best = QuantAdvisor.best(qwen, gib(3.6), 1024, true)!!
-        assertTrue(best.quant!!.ordinal <= QuantType.Q3_K_M.ordinal)
-        assertTrue(QuantAdvisor.fits(qwen, best, gib(3.6), 1024, true) || best.type == "Q2_K")
+        // Nothing fits a 4 GB phone well: the advisor still offers the smallest file.
+        assertEquals("UD-Q2_K_XL", best.type)
     }
 
     @Test fun liteModeGoesOneTierDown() {
@@ -56,5 +57,6 @@ class QuantAdvisorTest {
         assertEquals(QuantType.Q4_K_M, QuantType.fromFileName("Foo-7B-Instruct-Q4_K_M.gguf"))
         assertEquals(QuantType.Q8_0, QuantType.fromFileName("foo.q8_0.gguf"))
         assertNull(QuantType.fromFileName("foo-f16.gguf"))
+        assertEquals(QuantType.UD_Q2_K_XL, QuantType.fromFileName("Qwen3.5-4B-UD-Q2_K_XL.gguf"))
     }
 }
