@@ -1,0 +1,8 @@
+<resources>
+    <!-- Window background matches the default dark theme so there is no white flash on start. -->
+    <style name="Theme.LocalLLM" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF000000</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

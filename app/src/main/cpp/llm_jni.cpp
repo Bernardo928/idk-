@@ -1,0 +1,327 @@
+// JNI bridge between the app (app.localllm.engine.LlamaNative) and llama.cpp.
+// Based on llama.cpp examples/llama.android (MIT), adapted for:
+//  - configurable context size, threads, temperature
+//  - "lite mode" for low-RAM phones: lazy tensor reads from storage, no weight
+//    repacking (keeps weights in the page cache only), quantized KV cache
+//  - explicit end-of-turn so a cancelled reply still enters the chat history
+#include <android/log.h>
+#include <jni.h>
+
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "chat.h"
+#include "common.h"
+#include "llama.h"
+#include "sampling.h"
+
+#define LOG_TAG "localllm"
+#include "logging.h"  // after llama.h: needs ggml_log_level
+
+namespace {
+
+constexpr int OVERFLOW_HEADROOM = 4;
+constexpr int BATCH_SIZE = 256;
+
+llama_model *g_model = nullptr;
+llama_context *g_context = nullptr;
+common_batch g_batch;
+common_chat_templates_ptr g_templates;
+common_sampler *g_sampler = nullptr;
+int g_n_ctx = 2048;
+
+std::vector<common_chat_msg> g_msgs;
+llama_pos g_system_pos = 0;
+llama_pos g_pos = 0;
+llama_pos g_stop_pos = 0;
+std::string g_pending_utf8;
+std::ostringstream g_assistant;
+bool g_turn_open = false;
+
+std::string jstr(JNIEnv *env, jstring s) {
+    if (!s) return {};
+    const char *c = env->GetStringUTFChars(s, nullptr);
+    std::string out(c);
+    env->ReleaseStringUTFChars(s, c);
+    return out;
+}
+
+bool has_template() {
+    return g_templates && common_chat_templates_was_explicit(g_templates.get());
+}
+
+// Formats one message with the model's chat template. Tries the Jinja engine
+// first (covers most modern templates), then the legacy detector, then raw text.
+std::string format_msg(const std::string &role, const std::string &content, bool add_ass) {
+    common_chat_msg msg;
+    msg.role = role;
+    msg.content = content;
+    std::string out;
+    try {
+        out = common_chat_format_single(g_templates.get(), g_msgs, msg, add_ass, true);
+    } catch (const std::exception &e) {
+        LOGw("jinja template failed (%s), trying legacy", e.what());
+        try {
+            out = common_chat_format_single(g_templates.get(), g_msgs, msg, add_ass, false);
+        } catch (const std::exception &e2) {
+            LOGw("legacy template failed (%s), using raw text", e2.what());
+            out = content + "\n";
+        }
+    }
+    g_msgs.push_back(msg);
+    return out;
+}
+
+std::string add_and_format(const char *role, const std::string &content) {
+    return format_msg(role, content, std::string(role) == "user");
+}
+
+// Drop the older half of the conversation after the system prompt.
+void shift_context() {
+    const int n_discard = (g_pos - g_system_pos) / 2;
+    if (n_discard <= 0) return;
+    auto *mem = llama_get_memory(g_context);
+    llama_memory_seq_rm(mem, 0, g_system_pos, g_system_pos + n_discard);
+    llama_memory_seq_add(mem, 0, g_system_pos + n_discard, g_pos, -n_discard);
+    g_pos -= n_discard;
+    g_stop_pos -= n_discard;
+}
+
+int decode(const llama_tokens &tokens, bool last_logit) {
+    for (int i = 0; i < (int) tokens.size(); i += BATCH_SIZE) {
+        const int n = std::min((int) tokens.size() - i, BATCH_SIZE);
+        if (g_pos + n >= g_n_ctx - OVERFLOW_HEADROOM) shift_context();
+        g_batch.clear();
+        for (int j = 0; j < n; j++) {
+            const bool want = last_logit && (i + j == (int) tokens.size() - 1);
+            g_batch.add(tokens[i + j], g_pos + j, 0, want);
+        }
+        if (llama_process(g_context, LLAMA_PROCESS_TYPE_DECODE, g_batch.get()) != 0) return 1;
+        g_pos += n;
+    }
+    return 0;
+}
+
+bool valid_utf8(const std::string &s) {
+    const auto *b = (const unsigned char *) s.data();
+    const auto *end = b + s.size();
+    while (b < end) {
+        int n;
+        if ((*b & 0x80) == 0x00) n = 1;
+        else if ((*b & 0xE0) == 0xC0) n = 2;
+        else if ((*b & 0xF0) == 0xE0) n = 3;
+        else if ((*b & 0xF8) == 0xF0) n = 4;
+        else return false;
+        if (end - b < n) return false;
+        for (int i = 1; i < n; i++) if ((b[i] & 0xC0) != 0x80) return false;
+        b += n;
+    }
+    return true;
+}
+
+void reset_chat() {
+    g_msgs.clear();
+    g_system_pos = g_pos = g_stop_pos = 0;
+    g_pending_utf8.clear();
+    g_assistant.str("");
+    g_turn_open = false;
+    if (g_context) llama_memory_clear(llama_get_memory(g_context), false);
+}
+
+void free_all() {
+    reset_chat();
+    if (g_sampler) { common_sampler_free(g_sampler); g_sampler = nullptr; }
+    g_templates.reset();
+    g_batch = common_batch();
+    if (g_context) { llama_free(g_context); g_context = nullptr; }
+    if (g_model) { llama_model_free(g_model); g_model = nullptr; }
+}
+
+}  // namespace
+
+#define JNI_FN(ret, name) extern "C" JNIEXPORT ret JNICALL Java_app_localllm_engine_LlamaNative_##name
+
+// C++ exceptions must never cross into the JVM: that aborts the whole app.
+#define GUARD_BEGIN try {
+#define GUARD_END(fail) } catch (const std::exception &e) { LOGe("%s: %s", __func__, e.what()); return fail; } \
+                        catch (...) { LOGe("%s: unknown error", __func__); return fail; }
+
+JNI_FN(void, nativeInit)(JNIEnv *env, jobject, jstring native_lib_dir) {
+    llama_log_set(aichat_android_log_callback, nullptr);
+    const auto dir = jstr(env, native_lib_dir);
+    ggml_backend_load_all_from_path(dir.c_str());
+    llama_backend_init();
+}
+
+JNI_FN(jint, nativeLoad)(JNIEnv *env, jobject, jstring jpath, jint n_ctx, jint n_threads,
+                         jfloat temp, jboolean lite) {
+    GUARD_BEGIN
+    free_all();
+    const auto path = jstr(env, jpath);
+
+    auto mparams = llama_model_default_params();
+    mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
+    if (lite) {
+        // Read big tensors on demand and keep weights only in the page cache, so
+        // Android can evict them under pressure instead of killing the app.
+        mparams.lazy_mode = LLAMA_LAZY_MODE_ON;
+        mparams.use_extra_bufts = false;
+    }
+    g_model = llama_model_load_from_file(path.c_str(), mparams);
+    if (!g_model) return 1;
+
+    g_n_ctx = std::min<int>(n_ctx, llama_model_n_ctx_train(g_model));
+    auto cparams = llama_context_default_params();
+    cparams.n_ctx = g_n_ctx;
+    cparams.n_batch = BATCH_SIZE;
+    cparams.n_ubatch = BATCH_SIZE;
+    cparams.n_threads = n_threads;
+    cparams.n_threads_batch = n_threads;
+    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
+    if (lite) {
+        cparams.type_k = GGML_TYPE_Q8_0;
+        cparams.type_v = GGML_TYPE_Q8_0;
+    }
+    g_context = llama_init_from_model(g_model, cparams);
+    if (!g_context && lite) {
+        // Quantized KV needs head sizes divisible by 32; fall back to f16.
+        LOGw("q8_0 KV cache rejected, retrying with f16");
+        cparams.type_k = GGML_TYPE_F16;
+        cparams.type_v = GGML_TYPE_F16;
+        g_context = llama_init_from_model(g_model, cparams);
+    }
+    if (!g_context) { free_all(); return 2; }
+
+    g_batch = common_batch(g_context);
+    g_templates = common_chat_templates_init(g_model, "");
+    common_params_sampling sp;
+    sp.temp = temp;
+    sp.top_p = 0.95f;
+    sp.min_p = 0.05f;
+    g_sampler = common_sampler_init(g_model, sp);
+    if (!g_sampler) { free_all(); return 3; }
+    reset_chat();
+    return 0;
+    GUARD_END((free_all(), 4))
+}
+
+JNI_FN(jint, nativeSetSystemPrompt)(JNIEnv *env, jobject, jstring jprompt) {
+    GUARD_BEGIN
+    if (!g_context) return 1;
+    reset_chat();
+    const auto prompt = jstr(env, jprompt);
+    if (prompt.empty()) return 0;
+    const bool tmpl = has_template();
+    const auto text = tmpl ? add_and_format("system", prompt) : prompt;
+    const auto tokens = common_tokenize(g_context, text, tmpl, tmpl);
+    if ((int) tokens.size() > g_n_ctx / 2) return 2;
+    if (decode(tokens, false)) return 3;
+    g_system_pos = g_pos;
+    return 0;
+    GUARD_END(5)
+}
+
+JNI_FN(jint, nativeStartTurn)(JNIEnv *env, jobject, jstring jprompt, jint n_predict) {
+    GUARD_BEGIN
+    if (!g_context) return 1;
+    g_pending_utf8.clear();
+    g_assistant.str("");
+    const auto prompt = jstr(env, jprompt);
+    const bool tmpl = has_template();
+    const auto text = tmpl ? add_and_format("user", prompt) : prompt;
+    auto tokens = common_tokenize(g_context, text, tmpl, tmpl);
+    const int max_tokens = g_n_ctx - OVERFLOW_HEADROOM - 64;
+    if ((int) tokens.size() > max_tokens) tokens.resize(max_tokens);
+    if (decode(tokens, true)) return 2;
+    g_stop_pos = g_pos + n_predict;
+    g_turn_open = true;
+    return 0;
+    GUARD_END(5)
+}
+
+// Returns the next piece of text, "" when the token is an incomplete UTF-8
+// sequence, or null when the turn is over.
+JNI_FN(jstring, nativeNextToken)(JNIEnv *env, jobject) {
+    GUARD_BEGIN
+    if (!g_context || !g_turn_open) return nullptr;
+    if (g_pos >= g_n_ctx - OVERFLOW_HEADROOM) shift_context();
+    if (g_pos >= g_stop_pos) return nullptr;
+
+    const auto id = common_sampler_sample(g_sampler, g_context, -1);
+    common_sampler_accept(g_sampler, id, true);
+    if (llama_vocab_is_eog(llama_model_get_vocab(g_model), id)) return nullptr;
+
+    g_batch.clear();
+    g_batch.add(id, g_pos, 0, true);
+    if (llama_process(g_context, LLAMA_PROCESS_TYPE_DECODE, g_batch.get()) != 0) return nullptr;
+    g_pos++;
+
+    g_pending_utf8 += common_token_to_piece(g_context, id);
+    if (!valid_utf8(g_pending_utf8)) return env->NewStringUTF("");
+    jstring out = env->NewStringUTF(g_pending_utf8.c_str());
+    g_assistant << g_pending_utf8;
+    g_pending_utf8.clear();
+    return out;
+    GUARD_END(nullptr)
+}
+
+// Closes the turn (normal end or cancel) and stores the reply in the history.
+JNI_FN(void, nativeEndTurn)(JNIEnv *, jobject) {
+    if (!g_turn_open) return;
+    g_turn_open = false;
+    if (has_template()) {
+        common_chat_msg msg;
+        msg.role = "assistant";
+        msg.content = g_assistant.str();
+        g_msgs.push_back(msg);
+    }
+}
+
+JNI_FN(void, nativeResetChat)(JNIEnv *, jobject) { reset_chat(); }
+
+// Re-feeds an earlier message (after a reset), without generating anything.
+JNI_FN(jint, nativeAppendHistory)(JNIEnv *env, jobject, jstring jrole, jstring jcontent) {
+    GUARD_BEGIN
+    if (!g_context) return 1;
+    const auto role = jstr(env, jrole);
+    const auto content = jstr(env, jcontent);
+    if (!has_template()) return 0;
+    const auto text = format_msg(role, content, false);
+    const auto tokens = common_tokenize(g_context, text, false, true);
+    return decode(tokens, false) ? 2 : 0;
+    GUARD_END(5)
+}
+
+JNI_FN(void, nativeUnload)(JNIEnv *, jobject) { free_all(); }
+
+JNI_FN(jstring, nativeSystemInfo)(JNIEnv *env, jobject) {
+    return env->NewStringUTF(llama_print_system_info());
+}
+
+// Quick speed test: prompt processing (pp) and generation (tg), tokens/s.
+JNI_FN(jstring, nativeBench)(JNIEnv *env, jobject, jint pp, jint tg) {
+    if (!g_context) return env->NewStringUTF("no model loaded");
+    reset_chat();
+    common_batch batch(g_context);
+    pp = std::min<int>(pp, BATCH_SIZE);
+    for (int i = 0; i < pp; i++) batch.add(0, i, 0, i == pp - 1);
+    const auto t0 = ggml_time_us();
+    llama_process(g_context, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+    const auto t1 = ggml_time_us();
+    for (int i = 0; i < tg; i++) {
+        batch.clear();
+        batch.add(0, pp + i, 0, true);
+        llama_process(g_context, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+    }
+    const auto t2 = ggml_time_us();
+    reset_chat();
+    std::ostringstream s;
+    s << std::fixed << std::setprecision(2)
+      << "pp" << pp << ": " << pp / ((t1 - t0) / 1e6) << " t/s\n"
+      << "tg" << tg << ": " << tg / ((t2 - t1) / 1e6) << " t/s\n";
+    return env->NewStringUTF(s.str().c_str());
+}

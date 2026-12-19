@@ -1,0 +1,65 @@
+name: Magnitude for Android (experimental)
+
+# Magnitude (github.com/magnitudedev/magnitude) has no official Android target.
+# This job tries to cross-compile its engine server for arm64 Android. If it
+# works, the binary ships in the APK as libmagnitude.so and the app offers it
+# as an experimental engine. If it fails, the log is kept and the APK is
+# built without it.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+env:
+  MAGNITUDE_REF: ba5c8e927dae0c393e7d016fc698ca1f15f0af8d
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: magnitudedev/magnitude
+          ref: ${{ env.MAGNITUDE_REF }}
+          path: magnitude
+
+      - uses: android-actions/setup-android@v4
+
+      - name: NDK
+        run: sdkmanager "ndk;29.0.13113456" > /dev/null
+
+      - name: Rust toolchain + Android target
+        working-directory: magnitude/inference
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked
+
+      - name: Cross-compile magnitude-engine
+        working-directory: magnitude/inference
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/29.0.13113456
+        run: |
+          set -o pipefail
+          cargo ndk -t arm64-v8a --platform 26 build --release -p magnitude-engine-cli --bin magnitude-engine 2>&1 | tee build.log
+
+      - name: Package as libmagnitude.so
+        run: |
+          mkdir -p out
+          cp magnitude/inference/target/aarch64-linux-android/release/magnitude-engine out/libmagnitude.so
+          file out/libmagnitude.so
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: magnitude-android-arm64
+          path: out/libmagnitude.so
+
+      - name: Build log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: magnitude-build-log
+          path: magnitude/inference/build.log
+          if-no-files-found: ignore

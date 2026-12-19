@@ -1,0 +1,17 @@
+LocalLLM includes code from these projects:
+
+- llama.cpp (https://github.com/ggml-org/llama.cpp), MIT License.
+  Git submodule at third_party/llama.cpp (tag b13518). The JNI bridge in
+  app/src/main/cpp is adapted from examples/llama.android.
+
+- Termux terminal-emulator and terminal-view (https://github.com/termux/termux-app,
+  v0.118.0), Apache License 2.0. Vendored in terminal-emulator/ and terminal-view/.
+  Changes: Gradle build files converted to Kotlin DSL, namespaces moved to Gradle,
+  ABI limited to arm64-v8a.
+
+- Magnitude (https://github.com/magnitudedev/magnitude), Apache License 2.0.
+  Not vendored. The optional CI job .github/workflows/magnitude-android.yml
+  tries to cross-compile it; if it succeeds, its binary ships as libmagnitude.so.
+
+- Design tokens follow apple-design-skill (https://github.com/dickwu/apple-design-skill),
+  MIT License.

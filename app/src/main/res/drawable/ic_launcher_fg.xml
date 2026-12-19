@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Chip with a spark: local AI -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M38,36h32a2,2 0,0 1,2 2v32a2,2 0,0 1,-2 2h-32a2,2 0,0 1,-2 -2v-32a2,2 0,0 1,2 -2z" />
+    <path android:fillColor="#FF0A84FF"
+        android:pathData="M54,42l3.2,8.8 8.8,3.2 -8.8,3.2 -3.2,8.8 -3.2,-8.8 -8.8,-3.2 8.8,-3.2z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M42,30h3v6h-3zM52.5,30h3v6h-3zM63,30h3v6h-3zM42,72h3v6h-3zM52.5,72h3v6h-3zM63,72h3v6h-3zM30,42h6v3h-6zM30,52.5h6v3h-6zM30,63h6v3h-6zM72,42h6v3h-6zM72,52.5h6v3h-6zM72,63h6v3h-6z" />
+</vector>
