@@ -80,6 +80,15 @@ std::string add_and_format(const char *role, const std::string &content) {
     return format_msg(role, content, std::string(role) == "user");
 }
 
+// Recurrent/hybrid models (e.g. Qwen3.5) cannot drop part of their memory.
+bool can_shift() {
+#ifdef LOCALLLM_FORCE_NO_SHIFT
+    return false;  // smoke test: exercise rebuild_context()
+#else
+    return llama_memory_can_shift(llama_get_memory(g_context));
+#endif
+}
+
 // Drop the older half of the conversation after the system prompt.
 void shift_context() {
     const int n_discard = (g_pos - g_system_pos) / 2;
@@ -94,7 +103,10 @@ void shift_context() {
 int decode(const llama_tokens &tokens, bool last_logit) {
     for (int i = 0; i < (int) tokens.size(); i += BATCH_SIZE) {
         const int n = std::min((int) tokens.size() - i, BATCH_SIZE);
-        if (g_pos + n >= g_n_ctx - OVERFLOW_HEADROOM) shift_context();
+        if (g_pos + n >= g_n_ctx - OVERFLOW_HEADROOM) {
+            if (!can_shift()) return 1;
+            shift_context();
+        }
         g_batch.clear();
         for (int j = 0; j < n; j++) {
             const bool want = last_logit && (i + j == (int) tokens.size() - 1);
@@ -104,6 +116,37 @@ int decode(const llama_tokens &tokens, bool last_logit) {
         g_pos += n;
     }
     return 0;
+}
+
+// For models that cannot shift: clear the memory and re-feed the system
+// prompt plus the newest messages that fit in a third of the context.
+void rebuild_context() {
+    auto old = g_msgs;
+    llama_memory_clear(llama_get_memory(g_context), true);
+    g_msgs.clear();
+    g_pos = g_system_pos = 0;
+    if (!has_template()) return;
+    size_t start = 0;
+    if (!old.empty() && old[0].role == "system") {
+        decode(common_tokenize(g_context, format_msg("system", old[0].content, false), true, true), false);
+        g_system_pos = g_pos;
+        start = 1;
+    }
+    const int budget = g_n_ctx / 3;
+    int used = 0;
+    size_t from = old.size();
+    while (from > start) {
+        const int n = (int) common_tokenize(g_context, old[from - 1].content, false, false).size() + 8;
+        if (used + n > budget) break;
+        used += n;
+        from--;
+    }
+    while (from < old.size() && old[from].role != "user") from++;  // a reply never comes first
+    for (size_t i = from; i < old.size(); i++) {
+        const auto text = format_msg(old[i].role, old[i].content, false);
+        decode(common_tokenize(g_context, text, g_pos == 0, true), false);
+    }
+    LOGi("context rebuilt: %d tokens, %zu messages kept", (int) g_pos, old.size() - from);
 }
 
 bool valid_utf8(const std::string &s) {
@@ -217,7 +260,7 @@ JNI_FN(jint, nativeSetSystemPrompt)(JNIEnv *env, jobject, jstring jprompt) {
     if (prompt.empty()) return 0;
     const bool tmpl = has_template();
     const auto text = tmpl ? add_and_format("system", prompt) : prompt;
-    const auto tokens = common_tokenize(g_context, text, tmpl, tmpl);
+    const auto tokens = common_tokenize(g_context, text, true, tmpl);
     if ((int) tokens.size() > g_n_ctx / 2) return 2;
     if (decode(tokens, false)) return 3;
     g_system_pos = g_pos;
@@ -232,8 +275,13 @@ JNI_FN(jint, nativeStartTurn)(JNIEnv *env, jobject, jstring jprompt, jint n_pred
     g_assistant.str("");
     const auto prompt = jstr(env, jprompt);
     const bool tmpl = has_template();
+    if (!can_shift()) {
+        const int need = (int) common_tokenize(g_context, prompt, false, false).size() + 64 +
+                         std::min<int>(n_predict, g_n_ctx / 4);
+        if (g_pos + need >= g_n_ctx - OVERFLOW_HEADROOM) rebuild_context();
+    }
     const auto text = tmpl ? add_and_format("user", prompt) : prompt;
-    auto tokens = common_tokenize(g_context, text, tmpl, tmpl);
+    auto tokens = common_tokenize(g_context, text, g_pos == 0, tmpl);
     const int max_tokens = g_n_ctx - OVERFLOW_HEADROOM - 64;
     if ((int) tokens.size() > max_tokens) tokens.resize(max_tokens);
     if (decode(tokens, true)) return 2;
@@ -248,7 +296,10 @@ JNI_FN(jint, nativeStartTurn)(JNIEnv *env, jobject, jstring jprompt, jint n_pred
 JNI_FN(jstring, nativeNextToken)(JNIEnv *env, jobject) {
     GUARD_BEGIN
     if (!g_context || !g_turn_open) return nullptr;
-    if (g_pos >= g_n_ctx - OVERFLOW_HEADROOM) shift_context();
+    if (g_pos >= g_n_ctx - OVERFLOW_HEADROOM) {
+        if (!can_shift()) return nullptr;  // reply ends; the next turn rebuilds the context
+        shift_context();
+    }
     if (g_pos >= g_stop_pos) return nullptr;
 
     const auto id = common_sampler_sample(g_sampler, g_context, -1);
@@ -291,7 +342,7 @@ JNI_FN(jint, nativeAppendHistory)(JNIEnv *env, jobject, jstring jrole, jstring j
     const auto content = jstr(env, jcontent);
     if (!has_template()) return 0;
     const auto text = format_msg(role, content, false);
-    const auto tokens = common_tokenize(g_context, text, false, true);
+    const auto tokens = common_tokenize(g_context, text, g_pos == 0, true);
     return decode(tokens, false) ? 2 : 0;
     GUARD_END(5)
 }

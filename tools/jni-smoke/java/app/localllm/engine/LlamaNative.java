@@ -21,7 +21,7 @@ public class LlamaNative {
             System.out.println("lite=" + lite + " load=" + rc);
             if (rc != 0) System.exit(1);
             System.out.println("system=" + n.nativeSetSystemPrompt("Você é útil."));
-            for (int turn = 0; turn < 3; turn++) {
+            for (int turn = 0; turn < 6; turn++) {
                 System.out.println("start=" + n.nativeStartTurn("Olá, turno " + turn + " " + "x ".repeat(60), 40));
                 StringBuilder sb = new StringBuilder(); int k = 0; String t;
                 while ((t = n.nativeNextToken()) != null) { sb.append(t); k++; }

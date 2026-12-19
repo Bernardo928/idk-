@@ -165,7 +165,7 @@ private fun ModelTab(
         modifier
             .clip(Dim.cellShape)
             .background(p.cell)
-            .border(if (selected) 2.dp else 0.dp, if (selected) p.accent else p.cell, Dim.cellShape)
+            .then(if (selected) Modifier.border(2.dp, p.accent, Dim.cellShape) else Modifier)
             .clickable(role = Role.Tab, onClick = onSelect)
             .semantics { this.selected = selected }
             .padding(Dim.m),
