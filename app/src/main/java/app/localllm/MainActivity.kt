@@ -42,7 +42,9 @@ import app.localllm.ui.theme.Glass
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -133,7 +135,7 @@ private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewMo
             AppBackground(if (liquid) Modifier.layerBackdrop(backdrop) else Modifier) {
                 Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                     CompositionLocalProvider(LocalBottomBar provides dock, LocalBackdrop provides null) {
-                        when (tab) {
+                        TabSwitch(tab) { shown -> when (shown) {
                             Tab.CHAT -> ChatScreen(chatVm, openModels = { tab = Tab.MODELS })
                             Tab.MODELS -> ModelsScreen(
                                 modelsVm,
@@ -144,7 +146,7 @@ private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewMo
                             // The terminal is a fixed layout: it stops above the bar.
                             Tab.TERMINAL -> Box(Modifier.padding(bottom = dock)) { TerminalScreen(app, terminalModel) }
                             Tab.SETTINGS -> SettingsScreen(app)
-                        }
+                        } }
                     }
                 }
             }
@@ -160,6 +162,30 @@ private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewMo
             }
         }
     }
+}
+
+/**
+ * Tab change: the new screen slides in from the side of the tapped tab and fades over the
+ * old one, with a slight zoom. Instant in OLED / reduced motion.
+ */
+@Composable
+private fun TabSwitch(tab: Tab, content: @Composable (Tab) -> Unit) {
+    val p = LocalPalette.current
+    val animate = !p.reduceMotion && Motion.enabled
+    AnimatedContent(
+        targetState = tab,
+        transitionSpec = {
+            if (!animate) EnterTransition.None togetherWith ExitTransition.None
+            else {
+                val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                val enter = slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 380f)) { w -> dir * w / 6 } +
+                    fadeIn(tween(220)) + scaleIn(tween(260), initialScale = 0.97f)
+                val exit = slideOutHorizontally(tween(220)) { w -> -dir * w / 10 } + fadeOut(tween(160))
+                (enter togetherWith exit).using(SizeTransform(clip = false))
+            }
+        },
+        label = "tab",
+    ) { t -> Box(Modifier.fillMaxSize()) { content(t) } }
 }
 
 /**

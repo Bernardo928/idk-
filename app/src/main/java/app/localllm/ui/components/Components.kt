@@ -194,33 +194,6 @@ fun SettingRow(
     }
 }
 
-/** Switch with a 48 dp touch target. On = accent. */
-@Composable
-fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit, label: String) {
-    val p = LocalPalette.current
-    val spec: AnimationSpec<Dp> = if (p.motion) spring(dampingRatio = 0.75f, stiffness = 700f) else snap()
-    val offset by animateDpAsState(if (checked) 20.dp else 2.dp, spec, label = "knob")
-    val track by animateColorAsState(
-        if (checked) p.accentFill else p.fillActive, if (p.motion) tween(160) else snap(), label = "track"
-    )
-    Box(
-        Modifier
-            .size(width = 58.dp, height = Dim.touch)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Switch) {
-                onChange(!checked)
-            }
-            .semantics {
-                contentDescription = label
-                stateDescription = if (checked) "ligado" else "desligado"
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.size(width = 48.dp, height = 30.dp).clip(CircleShape).background(track)) {
-            Box(Modifier.padding(start = offset, top = 2.dp).size(26.dp).shadow(2.dp, CircleShape).clip(CircleShape).background(Color.White))
-        }
-    }
-}
-
 /** Segmented control: faint track, selected segment raised. */
 @Composable
 fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {

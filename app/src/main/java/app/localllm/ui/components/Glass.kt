@@ -36,6 +36,22 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
+import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import app.localllm.ui.theme.Dim
+import app.localllm.ui.theme.Glass
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -195,6 +211,64 @@ fun SheetLayer(host: SheetHost) {
                         .graphicsLayer { alpha = ((f - 0.35f) / 0.65f).coerceIn(0f, 1f) },
                 ) { s.content(close) }
             }
+        }
+    }
+}
+
+/**
+ * Switch: green track when on, red when off. The knob is liquid glass: while pressed it
+ * swells and turns into a clear lens that bends the colored track under it, then springs
+ * to the other side. Plain white knob on Android < 13 and in OLED (low power).
+ */
+@Composable
+fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit, label: String) {
+    val p = LocalPalette.current
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val liquid = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && p.motion && Glass.liquid
+    val x by animateFloatAsState(
+        if (checked) 1f else 0f, if (p.motion) spring(dampingRatio = 0.55f, stiffness = 500f) else snap(), label = "knob",
+    )
+    val grow by animateFloatAsState(
+        if (pressed && p.motion) 1f else 0f, if (p.motion) spring(dampingRatio = 0.6f, stiffness = 700f) else snap(), label = "grow",
+    )
+    val track by animateColorAsState(if (checked) p.green else p.red, if (p.motion) tween(180) else snap(), label = "track")
+    val trackBackdrop = rememberLayerBackdrop()
+
+    Box(
+        Modifier
+            .size(width = 64.dp, height = Dim.touch)
+            .clickable(interactionSource = source, indication = null, role = Role.Switch) { onChange(!checked) }
+            .semantics {
+                contentDescription = label
+                stateDescription = if (checked) "ligado" else "desligado"
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(width = 52.dp, height = 32.dp)) {
+            // Track, recorded so the knob can refract it.
+            Box(
+                Modifier.matchParentSize().then(if (liquid) Modifier.layerBackdrop(trackBackdrop) else Modifier)
+                    .clip(CircleShape).background(track)
+            )
+            val knobW = 28.dp + 10.dp * grow
+            val knobH = 28.dp + 4.dp * grow
+            val travel = 52.dp - 28.dp - 4.dp
+            Box(
+                Modifier
+                    .offset(x = 2.dp + travel * x - 5.dp * grow, y = 2.dp - 2.dp * grow)
+                    .size(knobW, knobH)
+                    .shadow(if (grow > 0.5f) 6.dp else 2.dp, CircleShape)
+                    .then(
+                        if (liquid) Modifier.drawBackdrop(
+                            backdrop = trackBackdrop,
+                            shape = { CircleShape },
+                            effects = { lens(refractionHeight = 8.dp.toPx(), refractionAmount = 14.dp.toPx(), depthEffect = true) },
+                            onDrawSurface = { drawRect(Color.White.copy(alpha = 1f - 0.8f * grow)) },
+                        )
+                        else Modifier.clip(CircleShape).background(Color.White)
+                    ),
+            )
         }
     }
 }

@@ -101,6 +101,9 @@ kotlin { jvmToolchain(17) }
 // Robolectric loads the liquid-glass library, which ships Java 21 bytecode: run tests on 21.
 tasks.withType<Test>().configureEach {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
+    // -Pnet.test=1 runs the real-network download test.
+    if (project.hasProperty("net.test")) systemProperty("net.test", "1")
+    testLogging.showStandardStreams = project.hasProperty("net.test")
 }
 
 composeCompiler {
@@ -126,6 +129,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.work.runtime)
+    testImplementation(libs.androidx.work.testing)
     implementation(libs.androidx.profileinstaller)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
