@@ -82,7 +82,7 @@ android {
     // engine binary (libmagnitude.so) can be executed as a process.
     packaging {
         jniLibs { useLegacyPackaging = true }
-        resources { excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "DebugProbesKt.bin") }
+        resources { excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "DebugProbesKt.bin", "/META-INF/native-image/**", "/META-INF/*.version", "/META-INF/maven/**") }
     }
 
     compileOptions {
@@ -118,6 +118,7 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.backdrop) // Liquid glass on the tab bar (Android 13+)
+    implementation(libs.anthropic.java) // Claude (cloud, optional)
     implementation(libs.androidx.compose.material.icons)
     implementation(libs.androidx.compose.ui.tooling.preview)
     debugImplementation(libs.androidx.compose.ui.tooling)

@@ -20,7 +20,14 @@ interface LlmEngine {
     /** New conversation: system prompt plus earlier (role, content) messages, no generation. */
     suspend fun resetChat(systemPrompt: String, history: List<Pair<String, String>> = emptyList())
     suspend fun unload()
-    suspend fun bench(): String
+    /** llama-bench style speed test; null if this engine cannot run it. Clears the conversation. */
+    suspend fun bench(pp: Int, tg: Int, reps: Int): BenchNumbers?
 }
+
+/** Mean and standard deviation of prompt (pp) and generation (tg) speed, in tokens per second. */
+data class BenchNumbers(
+    val ppTps: Double, val ppSd: Double, val tgTps: Double, val tgSd: Double,
+    val modelBytes: Long, val params: Long,
+)
 
 class EngineException(message: String) : Exception(message)

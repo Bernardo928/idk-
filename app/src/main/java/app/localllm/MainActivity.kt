@@ -28,10 +28,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.localllm.bench.BenchViewModel
 import app.localllm.chat.ChatViewModel
 import app.localllm.models.ModelsViewModel
 import app.localllm.settings.ThemeMode
@@ -40,10 +42,16 @@ import app.localllm.ui.theme.Glass
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import app.localllm.ui.theme.Motion
+import app.localllm.ui.components.*
+import app.localllm.ui.screens.BenchScreen
+import app.localllm.ui.screens.ChatComposer
 import app.localllm.ui.screens.ChatScreen
 import app.localllm.ui.screens.ModelsScreen
 import app.localllm.ui.screens.SettingsScreen
@@ -58,6 +66,7 @@ import kotlinx.coroutines.flow.map
 private enum class Tab(val label: String, val on: ImageVector, val off: ImageVector) {
     CHAT("Chat", Icons.Rounded.ChatBubble, Icons.Outlined.ChatBubbleOutline),
     MODELS("Modelos", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
+    BENCH("Bench", Icons.Rounded.Speed, Icons.Outlined.Speed),
     TERMINAL("Terminal", Icons.Rounded.Terminal, Icons.Outlined.Terminal),
     SETTINGS("Ajustes", Icons.Rounded.Settings, Icons.Outlined.Settings),
 }
@@ -65,6 +74,7 @@ private enum class Tab(val label: String, val on: ImageVector, val off: ImageVec
 class MainActivity : ComponentActivity() {
     private val chatVm: ChatViewModel by viewModels()
     private val modelsVm: ModelsViewModel by viewModels()
+    private val benchVm: BenchViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,12 +89,12 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
                 window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(palette.background.toArgb()))
             }
-            LocalLlmTheme(palette) { Root(app, chatVm, modelsVm) }
+            LocalLlmTheme(palette) { Root(app, chatVm, modelsVm, benchVm) }
         }
     }
 }
 
-/** Height the floating tab bar covers; scrolling screens pad their content by it. */
+/** Height the floating bars cover; scrolling screens pad their content by it. */
 val LocalBottomBar = compositionLocalOf { 0.dp }
 private val TabBarSpace = 80.dp // 64 bar + 2 x 8 margin
 
@@ -99,82 +109,98 @@ private fun liquidGlassOn(app: LocalLlmApp): Boolean {
     return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !lite && !p.reduceMotion && Glass.liquid
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewModel) {
+private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewModel, benchVm: BenchViewModel) {
     var tab by rememberSaveable { mutableStateOf(Tab.CHAT) }
     var terminalModel by rememberSaveable { mutableStateOf<String?>(null) }
     val installed by app.models.installed.collectAsStateWithLifecycle()
+    val cloud by chatVm.activeCloud.collectAsStateWithLifecycle()
+    val active by chatVm.activeModel.collectAsStateWithLifecycle()
     // First launch with nothing installed: open on Models, where the "Instalar?" buttons are.
     LaunchedEffect(Unit) { if (installed.isEmpty()) tab = Tab.MODELS }
     val liquid = liquidGlassOn(app)
     val backdrop = rememberLayerBackdrop()
+    val sheets = remember { SheetHost() }
+    val density = LocalDensity.current
+    var dock by remember { mutableStateOf(TabBarSpace) }
+    val keyboard = WindowInsets.isImeVisible
+    val showComposer = tab == Tab.CHAT && (active != null || cloud != null)
 
-    Box(Modifier.fillMaxSize()) {
-        // Everything under the bar is recorded into a layer the bar refracts.
-        AppBackground(if (liquid) Modifier.layerBackdrop(backdrop) else Modifier) {
-            Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
-                CompositionLocalProvider(LocalBottomBar provides TabBarSpace) {
-                    // Lists scroll under the bar; fixed layouts stop above it.
-                    val fixed = Modifier.padding(bottom = TabBarSpace)
-                    when (tab) {
-                        Tab.CHAT -> Box(fixed) { ChatScreen(chatVm, openModels = { tab = Tab.MODELS }) }
-                        Tab.MODELS -> ModelsScreen(
-                            modelsVm,
-                            openTerminal = { id -> terminalModel = id; tab = Tab.TERMINAL },
-                            openChat = { tab = Tab.CHAT },
-                        )
-                        Tab.TERMINAL -> Box(fixed) { TerminalScreen(app, terminalModel) }
-                        Tab.SETTINGS -> SettingsScreen(app)
+    CompositionLocalProvider(LocalSheets provides sheets) {
+        Box(Modifier.fillMaxSize()) {
+            // Everything under the bars is recorded into a layer the glass refracts.
+            AppBackground(if (liquid) Modifier.layerBackdrop(backdrop) else Modifier) {
+                Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+                    CompositionLocalProvider(LocalBottomBar provides dock, LocalBackdrop provides null) {
+                        when (tab) {
+                            Tab.CHAT -> ChatScreen(chatVm, openModels = { tab = Tab.MODELS })
+                            Tab.MODELS -> ModelsScreen(
+                                modelsVm,
+                                openTerminal = { id -> terminalModel = id; tab = Tab.TERMINAL },
+                                openChat = { tab = Tab.CHAT },
+                            )
+                            Tab.BENCH -> BenchScreen(benchVm, openModels = { tab = Tab.MODELS })
+                            // The terminal is a fixed layout: it stops above the bar.
+                            Tab.TERMINAL -> Box(Modifier.padding(bottom = dock)) { TerminalScreen(app, terminalModel) }
+                            Tab.SETTINGS -> SettingsScreen(app)
+                        }
                     }
                 }
             }
-        }
-        Box(Modifier.fillMaxSize().systemBarsPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
-            TabBar(tab, if (liquid) backdrop else null) { tab = it }
+            CompositionLocalProvider(LocalBackdrop provides if (liquid) backdrop else null) {
+                Box(Modifier.fillMaxSize().systemBarsPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
+                    Column(Modifier.fillMaxWidth().onSizeChanged { dock = with(density) { it.height.toDp() } }) {
+                        if (showComposer) ChatComposer(chatVm)
+                        // While typing, the keyboard takes the bar's place.
+                        if (!keyboard) TabBar(tab) { tab = it; sheets.close() }
+                    }
+                }
+                SheetLayer(sheets)
+            }
         }
     }
 }
 
 /**
- * Floating capsule. With [backdrop] it is liquid glass: the content behind is bent at the
- * edges (lens), blurred and saturated, with a specular rim. Without it, the plain glass.
+ * Floating liquid-glass capsule. The selection pill slides to the tapped tab with a spring
+ * that overshoots a little; icons spring back from the press (slingshot).
  */
 @Composable
-private fun TabBar(selected: Tab, backdrop: LayerBackdrop?, onSelect: (Tab) -> Unit) {
+private fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(percent = 50)
-    val tint = if (p.isDark) Color.Black.copy(alpha = 0.38f) else Color.White.copy(alpha = 0.6f)
-    Row(
+    val index = selected.ordinal.toFloat()
+    val pos = remember { Animatable(index) }
+    LaunchedEffect(index) {
+        if (p.reduceMotion || !Motion.enabled) pos.snapTo(index)
+        else pos.animateTo(index, spring(dampingRatio = 0.62f, stiffness = 420f))
+    }
+    BoxWithConstraints(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(64.dp)
-            .then(
-                if (backdrop != null) Modifier.drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { shape },
-                    effects = {
-                        vibrancy()
-                        blur(8.dp.toPx())
-                        lens(refractionHeight = 18.dp.toPx(), refractionAmount = 36.dp.toPx(), depthEffect = true)
-                    },
-                    onDrawSurface = { drawRect(tint) },
-                )
-                else Modifier.clip(shape).background(p.tabBar)
-                    .border(1.dp, Brush.verticalGradient(listOf(p.borderTop, p.borderSide, p.borderBottom)), shape)
-            )
-            .padding(5.dp),
+            .liquidGlass(shape).padding(5.dp),
     ) {
-        Tab.entries.forEach { t ->
-            val sel = t == selected
-            Column(
-                Modifier.weight(1f).fillMaxHeight().clip(shape)
-                    .then(if (sel) Modifier.background(if (p.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.07f)) else Modifier)
-                    .clickable(role = Role.Tab) { onSelect(t) }
-                    .semantics { this.selected = sel },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(if (sel) t.on else t.off, null, tint = if (sel) p.accent else p.label2, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.height(2.dp))
-                Text(t.label, style = Type.caption2, color = if (sel) p.label else p.label2)
+        val n = Tab.entries.size
+        val cell = maxWidth / n
+        val cellPx = with(LocalDensity.current) { cell.toPx() }
+        Box(
+            Modifier.offset { IntOffset((pos.value * cellPx).toInt(), 0) }.width(cell).fillMaxHeight()
+                .clip(shape).background(if (p.isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f)),
+        )
+        Row(Modifier.fillMaxSize()) {
+            Tab.entries.forEach { t ->
+                val sel = t == selected
+                Column(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .springClick(pressedScale = 0.8f) { onSelect(t) }
+                        .semantics { this.selected = sel; role = Role.Tab },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(if (sel) t.on else t.off, null, tint = if (sel) p.label else p.label2, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.height(2.dp))
+                    Text(t.label, style = Type.caption2, color = if (sel) p.label else p.label2, maxLines = 1)
+                }
             }
         }
     }

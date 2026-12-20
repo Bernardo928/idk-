@@ -136,7 +136,7 @@ private fun ExtraKeys(ctrl: MutableState<Boolean>, send: (ByteArray) -> Unit) {
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = if (active) Color.White else p.label, style = Type.mono.copy(fontSize = 14.sp))
+                Text(label, color = if (active) p.onAccent else p.label, style = Type.mono.copy(fontSize = 14.sp))
             }
         }
     }

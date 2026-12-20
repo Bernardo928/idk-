@@ -63,8 +63,10 @@ class LlamaCppEngine(nativeLibDir: String) : LlmEngine {
         loaded = false
     }
 
-    override suspend fun bench(): String = withContext(thread) {
-        if (!loaded) "Carregue um modelo primeiro." else LlamaNative.nativeBench(128, 32)
+    override suspend fun bench(pp: Int, tg: Int, reps: Int): BenchNumbers? = withContext(thread) {
+        if (!loaded) return@withContext null
+        val r = LlamaNative.nativeBench(pp, tg, reps) ?: return@withContext null
+        BenchNumbers(r[0], r[1], r[2], r[3], r[4].toLong(), r[5].toLong())
     }
 
     fun systemInfo(): String = runBlocking(thread) { LlamaNative.nativeSystemInfo() }

@@ -13,8 +13,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -35,9 +33,14 @@ import app.localllm.chat.ChatMessage
 import app.localllm.chat.ChatViewModel
 import app.localllm.chat.Thinking
 import app.localllm.engine.EngineState
-import app.localllm.ui.components.FilledButton
-import app.localllm.ui.components.Portal
-import app.localllm.ui.components.glass
+import app.localllm.LocalBottomBar
+import app.localllm.ui.components.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.font.FontWeight
 import app.localllm.ui.theme.Dim
 import app.localllm.ui.theme.LocalPalette
 import app.localllm.ui.theme.Type
@@ -46,10 +49,14 @@ import app.localllm.ui.theme.Type
 fun ChatScreen(vm: ChatViewModel, openModels: () -> Unit) {
     val p = LocalPalette.current
     val active by vm.activeModel.collectAsStateWithLifecycle()
-    val installed by vm.installed.collectAsStateWithLifecycle()
+    val cloud by vm.activeCloud.collectAsStateWithLifecycle()
     val engine by vm.engineState.collectAsStateWithLifecycle()
     val generating by vm.generating
     val listState = rememberLazyListState()
+    val sheets = LocalSheets.current
+    val menuAnchor = rememberAnchor()
+    val titleAnchor = rememberAnchor()
+    val openPicker = { a: Anchor -> sheets.open(a.rect) { close -> ModelPicker(vm, close, openModels) } }
 
     // Follow the newest message while it grows.
     val lastText = vm.messages.lastOrNull()?.text?.value
@@ -58,66 +65,65 @@ fun ChatScreen(vm: ChatViewModel, openModels: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        // Top bar: model name centered (tap to switch), new chat on the right.
-        Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = Dim.s)) {
-            var menu by remember { mutableStateOf(false) }
-            Box(Modifier.align(Alignment.Center)) {
-                Row(
-                    Modifier.clip(CircleShape)
-                        .clickable(enabled = installed.size > 1, role = Role.DropdownList) { menu = true }
-                        .padding(horizontal = Dim.m, vertical = Dim.s),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    StatusDot(engine, active?.id)
-                    Spacer(Modifier.width(Dim.s))
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            active?.spec?.name ?: "Chat", style = Type.headline, color = p.label,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp),
-                        )
-                        active?.let { Text(it.quant.type + " · no celular", style = Type.caption, color = p.label2) }
-                    }
-                    if (installed.size > 1) {
-                        Spacer(Modifier.width(Dim.xs))
-                        Icon(Icons.Rounded.UnfoldMore, "Trocar modelo", tint = p.label2, modifier = Modifier.size(18.dp))
-                    }
-                }
-                DropdownMenu(
-                    expanded = menu, onDismissRequest = { menu = false },
-                    shape = RoundedCornerShape(Dim.radiusM), containerColor = p.cellSolid,
-                ) {
-                    installed.forEach { m ->
-                        DropdownMenuItem(
-                            text = { Text("${m.spec.name} · ${m.quant.type}", style = Type.body, color = p.label) },
-                            trailingIcon = { if (m.id == active?.id) Icon(Icons.Rounded.Check, null, tint = p.accentText) },
-                            onClick = { vm.selectModel(m.id); menu = false },
-                        )
+        // Header: menu (models) on the left, model name centered, new chat on the right.
+        Box(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = Dim.m)) {
+            GlassIconButton(
+                Icons.Rounded.Menu, "Escolher modelo", { openPicker(menuAnchor) },
+                Modifier.align(Alignment.CenterStart).anchor(menuAnchor),
+            )
+            Row(
+                Modifier.align(Alignment.Center).anchor(titleAnchor).clip(CircleShape)
+                    .springClick(pressedScale = 0.94f) { openPicker(titleAnchor) }
+                    .padding(horizontal = Dim.m, vertical = Dim.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        cloud?.model ?: active?.spec?.name ?: "Chat", style = Type.headline, color = p.label,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (cloud != null) {
+                            Icon(Icons.Rounded.Cloud, null, tint = p.label2, modifier = Modifier.size(12.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("${cloud!!.provider.label} · na nuvem", style = Type.caption, color = p.label2)
+                        } else active?.let {
+                            StatusDot(engine, it.id)
+                            Spacer(Modifier.width(5.dp))
+                            Text(it.quant.type + " · no celular", style = Type.caption, color = p.label2)
+                        }
                     }
                 }
             }
             if (vm.messages.isNotEmpty()) {
-                Icon(
-                    Icons.Rounded.EditNote, "Nova conversa", tint = p.accentText,
-                    modifier = Modifier.align(Alignment.CenterEnd).size(Dim.touch).clip(CircleShape)
-                        .clickable { vm.clear() }.padding(Dim.m),
-                )
+                GlassIconButton(Icons.Rounded.EditNote, "Nova conversa", vm::clear, Modifier.align(Alignment.CenterEnd))
             }
         }
 
-        if (active == null) {
+        if (active == null && cloud == null) {
             EmptyState(openModels)
             return@Column
         }
 
         Box(Modifier.weight(1f)) {
             if (vm.messages.isEmpty()) {
-                Column(Modifier.align(Alignment.Center).padding(Dim.xxl), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Portal("LOCALLLM", size = 188.dp)
-                    Spacer(Modifier.height(Dim.xxl))
-                    Text("Tudo roda no seu celular", style = Type.title3, color = p.label, textAlign = TextAlign.Center)
+                Column(
+                    Modifier.align(Alignment.Center).padding(Dim.xxl).padding(bottom = LocalBottomBar.current),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        if (cloud != null) Icons.Rounded.Cloud else Icons.Rounded.AutoAwesome, null,
+                        tint = p.label, modifier = Modifier.size(40.dp),
+                    )
+                    Spacer(Modifier.height(Dim.l))
+                    Text(
+                        if (cloud != null) "Conversando na nuvem" else "Tudo roda no seu celular",
+                        style = Type.title3, color = p.label, textAlign = TextAlign.Center,
+                    )
                     Spacer(Modifier.height(Dim.xs))
                     Text(
-                        "Funciona sem internet. Nada do que você escreve sai do aparelho.",
+                        if (cloud != null) "As mensagens vão para ${cloud!!.provider.label}. Para ficar offline, escolha um modelo local."
+                        else "Funciona sem internet. Nada do que você escreve sai do aparelho.",
                         style = Type.subhead, color = p.label2, textAlign = TextAlign.Center,
                     )
                 }
@@ -125,7 +131,7 @@ fun ChatScreen(vm: ChatViewModel, openModels: () -> Unit) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = Dim.l, vertical = Dim.s),
+                contentPadding = PaddingValues(start = Dim.l, end = Dim.l, top = Dim.s, bottom = Dim.m + LocalBottomBar.current),
                 verticalArrangement = Arrangement.spacedBy(Dim.m),
             ) {
                 items(vm.messages, key = { it.id }, contentType = { it.role }) { m -> Bubble(m, generating && m === vm.messages.last()) }
@@ -134,19 +140,72 @@ fun ChatScreen(vm: ChatViewModel, openModels: () -> Unit) {
                     val spd = vm.speed.value
                     when {
                         err != null -> Text(err, style = Type.footnote, color = p.red, modifier = Modifier.padding(Dim.s))
-                        engine is EngineState.Loading -> Text("Carregando modelo na memória…", style = Type.footnote, color = p.label2, modifier = Modifier.padding(Dim.s))
+                        engine is EngineState.Loading && cloud == null -> Text("Carregando modelo na memória…", style = Type.footnote, color = p.label2, modifier = Modifier.padding(Dim.s))
                         spd != null && !generating -> Text(spd, style = Type.caption, color = p.label2, modifier = Modifier.padding(start = Dim.s))
                     }
+                    if (vm.messages.isNotEmpty()) Text(
+                        "A IA pode errar. Confira informações importantes.",
+                        style = Type.caption, color = p.label3, textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(top = Dim.s),
+                    )
                 }
             }
         }
+    }
+}
 
-        InputBar(generating, onSend = vm::send, onStop = vm::stop)
-        Text(
-            "A IA pode errar. Confira informações importantes.",
-            style = Type.caption, color = p.label3, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(bottom = Dim.xs),
+/** Sheet listing the models on the phone and the connected cloud services. */
+@Composable
+private fun ModelPicker(vm: ChatViewModel, close: () -> Unit, openModels: () -> Unit) {
+    val p = LocalPalette.current
+    val installed by vm.installed.collectAsStateWithLifecycle()
+    val clouds by vm.cloudTargets.collectAsStateWithLifecycle()
+    val active by vm.activeModel.collectAsStateWithLifecycle()
+    val cloud by vm.activeCloud.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = Dim.l)) {
+        Text("Modelos", style = Type.title3, color = p.label, modifier = Modifier.padding(horizontal = Dim.xl))
+        if (installed.isNotEmpty()) PickerHeader("No celular")
+        installed.forEach { m ->
+            PickerRow(m.spec.name, "${m.quant.type} · ${Fmt.gb(m.quant.sizeBytes)}", Icons.Rounded.PhoneAndroid, cloud == null && m.id == active?.id) {
+                vm.selectModel(m.id); close()
+            }
+        }
+        if (clouds.isNotEmpty()) PickerHeader("Na nuvem")
+        clouds.forEach { t ->
+            PickerRow(t.model, t.provider.label, Icons.Rounded.Cloud, cloud?.key == t.key) { vm.selectModel(t.key); close() }
+        }
+        if (installed.isEmpty() && clouds.isEmpty()) Text(
+            "Nenhum modelo ainda.", style = Type.body, color = p.label2,
+            modifier = Modifier.padding(horizontal = Dim.xl, vertical = Dim.m),
         )
+        Spacer(Modifier.height(Dim.m))
+        TintedButton("Gerenciar modelos", { close(); openModels() }, Modifier.fillMaxWidth().padding(horizontal = Dim.l))
+    }
+}
+
+@Composable
+private fun PickerHeader(text: String) {
+    Text(
+        text, style = Type.footnote.copy(fontWeight = FontWeight.SemiBold), color = LocalPalette.current.label3,
+        modifier = Modifier.padding(start = Dim.xl, top = Dim.l, bottom = Dim.xs),
+    )
+}
+
+@Composable
+private fun PickerRow(title: String, subtitle: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).springClick(pressedScale = 0.96f, onClick = onClick)
+            .semantics { this.selected = selected }.padding(horizontal = Dim.xl, vertical = Dim.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = p.label2, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(Dim.m))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = Type.body.copy(fontWeight = FontWeight.Medium), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = Type.footnote, color = p.label2, maxLines = 1)
+        }
+        if (selected) Icon(Icons.Rounded.Check, "Em uso", tint = p.label)
     }
 }
 
@@ -181,7 +240,6 @@ private fun Bubble(m: ChatMessage, streaming: Boolean) {
                         .widthIn(max = 300.dp)
                         .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
                         .background(p.userBubble)
-                        .border(1.dp, p.borderTop, RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                     else Modifier.fillMaxWidth().padding(horizontal = Dim.xs),
                 )
@@ -209,14 +267,16 @@ private fun ThinkingBlock(text: String, inProgress: Boolean) {
     }
 }
 
+/** The message field: a liquid-glass capsule floating over the conversation, above the tab bar. */
 @Composable
-private fun InputBar(generating: Boolean, onSend: (String) -> Unit, onStop: () -> Unit) {
+fun ChatComposer(vm: ChatViewModel) {
     val p = LocalPalette.current
+    val generating by vm.generating
     var text by rememberSaveable { mutableStateOf("") }
-    // One glass capsule holding the field and the send button (Hellius composer).
+    val sendSource = remember { MutableInteractionSource() }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Dim.l, vertical = Dim.s)
-            .glass(p, RoundedCornerShape(26.dp)).padding(start = Dim.l, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = Dim.s)
+            .liquidGlass(RoundedCornerShape(26.dp)).padding(start = Dim.l, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         Box(Modifier.weight(1f).heightIn(min = 40.dp).padding(vertical = 9.dp), contentAlignment = Alignment.CenterStart) {
@@ -232,17 +292,17 @@ private fun InputBar(generating: Boolean, onSend: (String) -> Unit, onStop: () -
         Spacer(Modifier.width(Dim.s))
         val canSend = text.isNotBlank()
         Box(
-            Modifier.size(40.dp).clip(CircleShape)
-                .background(if (generating) p.label else if (canSend) p.accentFill else p.fill)
-                .clickable(enabled = generating || canSend, role = Role.Button) {
-                    if (generating) onStop() else { onSend(text); text = "" }
+            Modifier.size(40.dp).slingshot(sendSource, 0.8f).clip(CircleShape)
+                .background(if (generating || canSend) p.accentFill else p.fill)
+                .clickable(sendSource, indication = null, enabled = generating || canSend, role = Role.Button) {
+                    if (generating) vm.stop() else { vm.send(text); text = "" }
                 },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 if (generating) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
                 contentDescription = if (generating) "Parar" else "Enviar",
-                tint = if (generating) p.background else if (canSend) Color.White else p.label3,
+                tint = if (generating || canSend) p.onAccent else p.label3,
             )
         }
     }

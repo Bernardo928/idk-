@@ -22,7 +22,9 @@ data class Palette(
     val label3: Color,          // --text-faint
     val separator: Color,       // --hairline
     val accent: Color,          // --accent: icons and blue text
-    val accentFill: Color,      // --accent-strong: the one primary button, "Melhor" pill
+    val accentFill: Color,      // the one primary button (white on dark, black on light)
+    val onAccent: Color,        // text and icons on accentFill
+    val best: Color,            // blue "Melhor" pill: the only decorative hue
     val green: Color,           // --success: data saver leaf
     val red: Color,             // --danger
     val orange: Color,          // --warning
@@ -43,57 +45,63 @@ data class Palette(
 }
 
 object Palettes {
+    // Black, white and glass. The only hue is semantic: blue "Melhor", green leaf/ok, red danger.
     val Dark = Palette(
         isDark = true,
-        background = Color(0xFF000000), cell = Color(0x9E12141A), cellSolid = Color(0xFF0E1014),
-        fill = Color(0x12FFFFFF), fillActive = Color(0x29FFFFFF),
-        label = Color(0xFFF2F4F8), label2 = Color(0xFFA4ACBA), label3 = Color(0xFF7D8594),
-        separator = Color(0x1AFFFFFF),
-        accent = Color(0xFF8AB4FF), accentFill = Color(0xFF2F5FE0),
-        green = Color(0xFF7EE7A8), red = Color(0xFFFF7B8A), orange = Color(0xFFFFD479),
-        userBubble = Color(0x26FFFFFF), tabBar = Color(0xE60E1014),
-        terminalBg = Color(0xFF050608), terminalFg = Color(0xFFE6E9F0),
-        borderTop = Color(0x38FFFFFF), borderSide = Color(0x24FFFFFF), borderBottom = Color(0x0DFFFFFF),
-        ambientA = Color(0xFF2A4BFF), ambientB = Color(0xFF7A2CFF), ambientC = Color(0xFF00C8D8), ambientAlpha = 0.25f,
+        background = Color(0xFF000000), cell = Color(0xFF111113), cellSolid = Color(0xFF1A1A1D),
+        fill = Color(0x14FFFFFF), fillActive = Color(0x2EFFFFFF),
+        label = Color(0xFFFFFFFF), label2 = Color(0xFFB4B4BA), label3 = Color(0xFF8E8E93),
+        separator = Color(0x24FFFFFF),
+        accent = Color(0xFFFFFFFF), accentFill = Color(0xFFFFFFFF), onAccent = Color(0xFF000000),
+        best = Color(0xFF0A84FF),
+        green = Color(0xFF30D158), red = Color(0xFFFF453A), orange = Color(0xFFFF9F0A),
+        userBubble = Color(0xFF1F1F22), tabBar = Color(0xE6141416),
+        terminalBg = Color(0xFF000000), terminalFg = Color(0xFFE5E5EA),
+        borderTop = Color(0x33FFFFFF), borderSide = Color(0x1AFFFFFF), borderBottom = Color(0x0DFFFFFF),
+        ambientA = Color.Transparent, ambientB = Color.Transparent, ambientC = Color.Transparent, ambientAlpha = 0f,
     )
 
     val Gray = Palette(
         isDark = true,
-        background = Color(0xFF15171C), cell = Color(0xA822252D), cellSolid = Color(0xFF1D2027),
-        fill = Color(0x12FFFFFF), fillActive = Color(0x2BFFFFFF),
-        label = Color(0xFFE8EAF0), label2 = Color(0xFFAAB1BF), label3 = Color(0xFF8A91A0),
-        separator = Color(0x1CFFFFFF),
-        accent = Color(0xFF9AB8FF), accentFill = Color(0xFF3462E0),
-        green = Color(0xFF86E8B2), red = Color(0xFFFF8A96), orange = Color(0xFFFFD98A),
-        userBubble = Color(0x26FFFFFF), tabBar = Color(0xE61D2027),
-        terminalBg = Color(0xFF111317), terminalFg = Color(0xFFE8EAF0),
-        borderTop = Color(0x52FFFFFF), borderSide = Color(0x24FFFFFF), borderBottom = Color(0x0FFFFFFF),
-        ambientA = Color(0xFF3D5CFF), ambientB = Color(0xFF8A4DFF), ambientC = Color(0xFF20D0E0), ambientAlpha = 0.2f,
+        background = Color(0xFF1C1C1E), cell = Color(0xFF2C2C2E), cellSolid = Color(0xFF2C2C2E),
+        fill = Color(0x1AFFFFFF), fillActive = Color(0x33FFFFFF),
+        label = Color(0xFFFFFFFF), label2 = Color(0xFFC7C7CC), label3 = Color(0xFF98989D),
+        separator = Color(0x29FFFFFF),
+        accent = Color(0xFFFFFFFF), accentFill = Color(0xFFFFFFFF), onAccent = Color(0xFF1C1C1E),
+        best = Color(0xFF0A84FF),
+        green = Color(0xFF30D158), red = Color(0xFFFF453A), orange = Color(0xFFFF9F0A),
+        userBubble = Color(0xFF3A3A3C), tabBar = Color(0xE62C2C2E),
+        terminalBg = Color(0xFF141416), terminalFg = Color(0xFFE5E5EA),
+        borderTop = Color(0x3DFFFFFF), borderSide = Color(0x1FFFFFFF), borderBottom = Color(0x0FFFFFFF),
+        ambientA = Color.Transparent, ambientB = Color.Transparent, ambientC = Color.Transparent, ambientAlpha = 0f,
     )
 
     val Light = Palette(
         isDark = false,
-        background = Color(0xFFEEF1F6), cell = Color(0xADFFFFFF), cellSolid = Color(0xFFFFFFFF),
-        fill = Color(0x0F141E3C), fillActive = Color(0xFFFFFFFF),
-        label = Color(0xFF15181F), label2 = Color(0xFF4A5263), label3 = Color(0xFF5B6375),
-        separator = Color(0x1F141E3C),
-        accent = Color(0xFF2357D6), accentFill = Color(0xFF2357D6),
-        green = Color(0xFF17703E), red = Color(0xFFB3263A), orange = Color(0xFF8A5A00),
-        userBubble = Color(0x14141E3C), tabBar = Color(0xEBFFFFFF),
-        terminalBg = Color(0xFFFBFCFE), terminalFg = Color(0xFF15181F),
-        borderTop = Color(0xF2FFFFFF), borderSide = Color(0x12141E3C), borderBottom = Color(0x1F141E3C),
-        ambientA = Color(0xFF7FA6FF), ambientB = Color(0xFFC39DFF), ambientC = Color(0xFF79E3F0), ambientAlpha = 0.22f,
+        background = Color(0xFFFFFFFF), cell = Color(0xFFF4F4F6), cellSolid = Color(0xFFFFFFFF),
+        fill = Color(0x0F000000), fillActive = Color(0xFFFFFFFF),
+        label = Color(0xFF000000), label2 = Color(0xFF3C3C43), label3 = Color(0xFF6C6C70),
+        separator = Color(0x1F000000),
+        accent = Color(0xFF000000), accentFill = Color(0xFF000000), onAccent = Color(0xFFFFFFFF),
+        best = Color(0xFF007AFF),
+        green = Color(0xFF248A3D), red = Color(0xFFD70015), orange = Color(0xFFC93400),
+        userBubble = Color(0xFFEDEDF0), tabBar = Color(0xEBFFFFFF),
+        terminalBg = Color(0xFFFFFFFF), terminalFg = Color(0xFF1C1C1E),
+        borderTop = Color(0x14000000), borderSide = Color(0x14000000), borderBottom = Color(0x1F000000),
+        ambientA = Color.Transparent, ambientB = Color.Transparent, ambientC = Color.Transparent, ambientAlpha = 0f,
     )
 
+    // Low power: true black everywhere, no glass, no decorative motion.
     val Oled = Palette(
         isDark = true,
-        background = Color(0xFF000000), cell = Color(0xFF000000), cellSolid = Color(0xFF000000),
-        fill = Color(0xFF141414), fillActive = Color(0xFF262626),
-        label = Color(0xFFE6E6E6), label2 = Color(0xFF9A9AA0), label3 = Color(0xFF85858C),
-        separator = Color(0xFF1F1F1F),
-        accent = Color(0xFF8AB4FF), accentFill = Color(0xFF2A55CC),
-        green = Color(0xFF5FD08A), red = Color(0xFFFF6B78), orange = Color(0xFFFFD479),
-        userBubble = Color(0xFF1A1A1A), tabBar = Color(0xFF000000),
+        background = Color(0xFF000000), cell = Color(0xFF000000), cellSolid = Color(0xFF0A0A0A),
+        fill = Color(0xFF121212), fillActive = Color(0xFF262626),
+        label = Color(0xFFE6E6E6), label2 = Color(0xFFA0A0A6), label3 = Color(0xFF8A8A90),
+        separator = Color(0xFF222222),
+        accent = Color(0xFFE6E6E6), accentFill = Color(0xFFE6E6E6), onAccent = Color(0xFF000000),
+        best = Color(0xFF0A84FF),
+        green = Color(0xFF30D158), red = Color(0xFFFF453A), orange = Color(0xFFFF9F0A),
+        userBubble = Color(0xFF161616), tabBar = Color(0xFF000000),
         terminalBg = Color(0xFF000000), terminalFg = Color(0xFFCFCFCF),
         borderTop = Color(0xFF2A2A2A), borderSide = Color(0xFF1F1F1F), borderBottom = Color(0xFF1A1A1A),
         ambientA = Color.Transparent, ambientB = Color.Transparent, ambientC = Color.Transparent, ambientAlpha = 0f,

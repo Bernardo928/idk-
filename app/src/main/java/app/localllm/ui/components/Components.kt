@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -100,7 +101,7 @@ fun BestBadge(modifier: Modifier = Modifier) {
         modifier = modifier
             .wrapContentWidth(unbounded = true)
             .clip(CircleShape)
-            .background(p.accentFill)
+            .background(p.best)
             .padding(horizontal = 9.dp, vertical = 3.dp)
             .semantics { contentDescription = "Quantização recomendada: Melhor" },
     )
@@ -250,38 +251,24 @@ fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect:
     }
 }
 
-/** Press feedback: a slight springy shrink (Hellius .glass-button:active). */
-@Composable
-private fun pressScale(source: MutableInteractionSource): Float {
-    val p = LocalPalette.current
-    val pressed by source.collectIsPressedAsState()
-    val s by animateFloatAsState(if (pressed && p.motion) 0.97f else 1f, spring(dampingRatio = 0.5f, stiffness = 900f), label = "press")
-    return s
-}
-
-/** The one primary button per screen: accent fill, bright top edge, soft colored glow. */
+/** The one primary button per screen: solid white on dark, black on light. Slingshot press. */
 @Composable
 fun FilledButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color? = null) {
     val p = LocalPalette.current
     val source = remember { MutableInteractionSource() }
     val bg = if (enabled) (color ?: p.accentFill) else p.fill
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(percent = 50)
     Box(
         modifier
-            .scale(pressScale(source))
+            .slingshot(source)
             .heightIn(min = 50.dp)
-            .then(if (enabled && !p.reduceMotion) Modifier.shadow(14.dp, shape, ambientColor = bg, spotColor = bg) else Modifier)
             .clip(shape)
             .background(bg)
-            .then(
-                if (enabled) Modifier.border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent)), shape)
-                else Modifier
-            )
             .clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = Dim.xl, vertical = Dim.m),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = Type.headline, color = if (enabled) Color.White else p.label3)
+        Text(text, style = Type.headline, color = if (!enabled) p.label3 else if (color != null) Color.White else p.onAccent)
     }
 }
 
@@ -290,10 +277,10 @@ fun FilledButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
 fun TintedButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color? = null) {
     val p = LocalPalette.current
     val source = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(percent = 50)
     Box(
         modifier
-            .scale(pressScale(source))
+            .slingshot(source)
             .heightIn(min = 50.dp)
             .clip(shape)
             .background(p.fill)
@@ -310,8 +297,20 @@ fun PlainIconButton(icon: ImageVector, description: String, onClick: () -> Unit,
     val p = LocalPalette.current
     Icon(
         icon, description, tint = tint ?: p.label2,
-        modifier = modifier.size(Dim.touch).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(Dim.m),
+        modifier = modifier.size(Dim.touch).springClick(onClick = onClick).semantics { role = Role.Button }.padding(Dim.m),
     )
+}
+
+/** Round liquid-glass button for screen headers (search, new chat, menu). */
+@Composable
+fun GlassIconButton(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color? = null) {
+    val p = LocalPalette.current
+    Box(
+        modifier.size(Dim.touch).springClick(pressedScale = 0.82f, onClick = onClick)
+            .semantics { role = Role.Button; contentDescription = description }
+            .liquidGlass(CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, tint = tint ?: p.label, modifier = Modifier.size(22.dp)) }
 }
 
 /**
@@ -321,7 +320,7 @@ fun PlainIconButton(icon: ImageVector, description: String, onClick: () -> Unit,
 @Composable
 fun Portal(name: String, modifier: Modifier = Modifier, size: Dp = 220.dp) {
     val p = LocalPalette.current
-    val ring = listOf(Color(0xFF2A4BFF), Color(0xFF7A2CFF), Color(0xFF00C8D8), Color(0xFF2A4BFF))
+    val ring = listOf(p.label, p.label.copy(alpha = 0.08f), p.label.copy(alpha = 0.5f), p.label)
     val angle = if (p.motion) {
         val t = rememberInfiniteTransition(label = "portal")
         t.animateFloat(0f, 360f, infiniteRepeatable(tween(26_000, easing = LinearEasing), RepeatMode.Restart), label = "spin").value
@@ -337,13 +336,49 @@ fun Portal(name: String, modifier: Modifier = Modifier, size: Dp = 220.dp) {
         }
         Box(
             Modifier.fillMaxSize(0.60f).clip(CircleShape)
-                .background(Brush.radialGradient(listOf(if (p.isDark) Color(0xFF0B0F1A) else Color(0xFFFFFFFF), p.background)))
-                .drawBehind { drawCircle(Color(0x595A78FF), radius = this.size.minDimension / 2f, style = Stroke(1.dp.toPx())) },
+                .background(p.background)
+                .drawBehind { drawCircle(p.separator, radius = this.size.minDimension / 2f, style = Stroke(1.dp.toPx())) },
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 name, style = Type.title3.copy(fontWeight = FontWeight.Normal, letterSpacing = 3.sp),
                 color = p.label, maxLines = 1,
+            )
+        }
+    }
+}
+
+/** Single-line text field on a faint pill. [secret] hides the text (API keys). */
+@Composable
+fun Field(
+    value: String,
+    onChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    secret: Boolean = false,
+    leading: ImageVector? = null,
+    onDone: (() -> Unit)? = null,
+) {
+    val p = LocalPalette.current
+    Row(
+        modifier.fillMaxWidth().heightIn(min = Dim.touch).clip(RoundedCornerShape(percent = 50)).background(p.fill)
+            .padding(horizontal = Dim.l),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) { Icon(leading, null, tint = p.label2, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(Dim.s)) }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) Text(placeholder, style = Type.body, color = p.label3, maxLines = 1)
+            androidx.compose.foundation.text.BasicTextField(
+                value = value, onValueChange = onChange, singleLine = true,
+                textStyle = Type.body.copy(color = p.label),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(p.label),
+                visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    imeAction = if (onDone != null) androidx.compose.ui.text.input.ImeAction.Search else androidx.compose.ui.text.input.ImeAction.Done,
+                    autoCorrectEnabled = !secret,
+                ),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onAny = { onDone?.invoke() }),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
             )
         }
     }

@@ -25,7 +25,7 @@ enum class QuantType(val label: String, val bitsPerWeight: Double, val note: Str
 }
 
 @Serializable
-data class QuantFile(val type: String, val file: String, val sizeBytes: Long) {
+data class QuantFile(val type: String, val file: String, val sizeBytes: Long, val url: String? = null) {
     val quant: QuantType? get() = QuantType.parse(type)
 }
 
@@ -45,7 +45,7 @@ data class ModelSpec(
     val repo: String,
     val quants: List<QuantFile>,
 ) {
-    fun url(q: QuantFile) = "https://huggingface.co/$repo/resolve/main/${q.file}"
+    fun url(q: QuantFile) = q.url ?: "https://huggingface.co/$repo/resolve/main/${q.file}"
 }
 
 @Serializable

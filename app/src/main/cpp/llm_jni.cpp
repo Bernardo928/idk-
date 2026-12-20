@@ -354,25 +354,50 @@ JNI_FN(jstring, nativeSystemInfo)(JNIEnv *env, jobject) {
 }
 
 // Quick speed test: prompt processing (pp) and generation (tg), tokens/s.
-JNI_FN(jstring, nativeBench)(JNIEnv *env, jobject, jint pp, jint tg) {
-    if (!g_context) return env->NewStringUTF("no model loaded");
-    reset_chat();
+// llama-bench style run on the loaded model: [pp t/s mean, pp sd, tg t/s mean, tg sd,
+// model bytes, params]. Prompt tokens go in BATCH_SIZE chunks; the KV cache is cleared
+// before each repetition, so the chat must be replayed afterwards (Kotlin does it).
+JNI_FN(jdoubleArray, nativeBench)(JNIEnv *env, jobject, jint pp, jint tg, jint reps) {
+    GUARD_BEGIN
+    if (!g_context) return nullptr;
+    pp = std::max(1, std::min<int>(pp, g_n_ctx - tg - OVERFLOW_HEADROOM));
+    tg = std::max(1, std::min<int>(tg, g_n_ctx - pp - OVERFLOW_HEADROOM));
+    reps = std::max(1, std::min<int>(reps, 10));
+    const int n_vocab = llama_vocab_n_tokens(llama_model_get_vocab(g_model));
+    std::vector<double> pps, tgs;
     common_batch batch(g_context);
-    pp = std::min<int>(pp, BATCH_SIZE);
-    for (int i = 0; i < pp; i++) batch.add(0, i, 0, i == pp - 1);
-    const auto t0 = ggml_time_us();
-    llama_process(g_context, LLAMA_PROCESS_TYPE_DECODE, batch.get());
-    const auto t1 = ggml_time_us();
-    for (int i = 0; i < tg; i++) {
-        batch.clear();
-        batch.add(0, pp + i, 0, true);
-        llama_process(g_context, LLAMA_PROCESS_TYPE_DECODE, batch.get());
+    for (int r = 0; r < reps; r++) {
+        reset_chat();
+        const auto t0 = ggml_time_us();
+        for (int i = 0; i < pp; i += BATCH_SIZE) {
+            batch.clear();
+            const int n = std::min(BATCH_SIZE, pp - i);
+            for (int j = 0; j < n; j++) batch.add((i + j) % n_vocab, i + j, 0, i + j == pp - 1);
+            if (llama_process(g_context, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) return nullptr;
+        }
+        const auto t1 = ggml_time_us();
+        for (int i = 0; i < tg; i++) {
+            batch.clear();
+            batch.add(i % n_vocab, pp + i, 0, true);
+            if (llama_process(g_context, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) return nullptr;
+        }
+        const auto t2 = ggml_time_us();
+        pps.push_back(pp / std::max(1e-9, (t1 - t0) / 1e6));
+        tgs.push_back(tg / std::max(1e-9, (t2 - t1) / 1e6));
     }
-    const auto t2 = ggml_time_us();
     reset_chat();
-    std::ostringstream s;
-    s << std::fixed << std::setprecision(2)
-      << "pp" << pp << ": " << pp / ((t1 - t0) / 1e6) << " t/s\n"
-      << "tg" << tg << ": " << tg / ((t2 - t1) / 1e6) << " t/s\n";
-    return env->NewStringUTF(s.str().c_str());
+    auto mean_sd = [](const std::vector<double> &v, double &m, double &sd) {
+        m = 0; for (double x : v) m += x; m /= v.size();
+        sd = 0; for (double x : v) sd += (x - m) * (x - m);
+        sd = v.size() > 1 ? std::sqrt(sd / (v.size() - 1)) : 0;
+    };
+    double out[6];
+    mean_sd(pps, out[0], out[1]);
+    mean_sd(tgs, out[2], out[3]);
+    out[4] = (double) llama_model_size(g_model);
+    out[5] = (double) llama_model_n_params(g_model);
+    jdoubleArray arr = env->NewDoubleArray(6);
+    env->SetDoubleArrayRegion(arr, 0, 6, out);
+    return arr;
+    GUARD_END(nullptr)
 }

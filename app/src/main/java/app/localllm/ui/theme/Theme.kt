@@ -25,16 +25,14 @@ object Motion { @JvmStatic var enabled = true }
 /** Off switch for liquid glass (tests: Robolectric has no RuntimeShader). */
 object Glass { @JvmStatic var liquid = true }
 
-/** Hellius fonts: Inter for the interface, JetBrains Mono for code (both OFL, bundled). */
+/** Inter for the interface, JetBrains Mono for the terminal (both OFL, bundled). */
 val Inter = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal),
     Font(R.font.inter_medium, FontWeight.Medium),
     Font(R.font.inter_semibold, FontWeight.SemiBold),
-    Font(R.font.inter_bold, FontWeight.Bold),
 )
 val Mono = FontFamily(
     Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
-    Font(R.font.jetbrains_mono_semibold, FontWeight.SemiBold),
 )
 
 /** Type scale: HIG mobile sizes (body 16, min 11) in Inter, with tighter tracking on titles. */
@@ -65,7 +63,7 @@ object Dim {
 fun LocalLlmTheme(palette: Palette, content: @Composable () -> Unit) {
     val base = if (palette.isDark) darkColorScheme() else lightColorScheme()
     val scheme = base.copy(
-        primary = palette.accentFill, onPrimary = Color.White,
+        primary = palette.accentFill, onPrimary = palette.onAccent,
         background = palette.background, onBackground = palette.label,
         surface = palette.cellSolid, onSurface = palette.label, onSurfaceVariant = palette.label2,
         surfaceVariant = palette.fill, outline = palette.separator, error = palette.red,

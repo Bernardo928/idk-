@@ -1,0 +1,206 @@
+package app.localllm.cloud
+
+import com.anthropic.client.AnthropicClient
+import com.anthropic.client.okhttp.AnthropicOkHttpClient
+import com.anthropic.errors.AnthropicServiceException
+import com.anthropic.models.beta.AnthropicBeta
+import com.anthropic.models.beta.messages.BetaOutputConfig
+import com.anthropic.models.beta.messages.BetaStopReason
+import com.anthropic.models.beta.messages.BetaThinkingConfigAdaptive
+import com.anthropic.models.beta.messages.MessageCreateParams
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.trySendBlocking
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.*
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+class CloudException(message: String) : Exception(message)
+
+/** Streams replies from cloud services. Reasoning comes wrapped in <think>…</think> like local models. */
+class CloudClient(private val store: CloudStore) {
+    private var claude: Pair<String, AnthropicClient>? = null
+
+    private fun claudeClient(): AnthropicClient {
+        val key = store.key(Provider.CLAUDE) ?: throw CloudException("Conecte o Claude com uma chave de API.")
+        claude?.let { (k, c) -> if (k == key) return c }
+        return AnthropicOkHttpClient.builder().apiKey(key).build().also { claude = key to it }
+    }
+
+    /** Models the service offers to this key (or server). */
+    suspend fun listModels(p: Provider): List<String> = withContext(Dispatchers.IO) {
+        if (p == Provider.CLAUDE) {
+            try {
+                claudeClient().models().list().autoPager().map { it.id() }.toList()
+            } catch (e: AnthropicServiceException) {
+                throw CloudException(httpMessage(e.statusCode(), p))
+            }
+        } else {
+            val body = http(p, "GET", "/models", null).use { it.readText() }
+            Json.parseToJsonElement(body).jsonObject["data"]?.jsonArray.orEmpty()
+                .mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
+                .sorted()
+        }
+    }
+
+    fun stream(
+        target: CloudTarget,
+        system: String,
+        history: List<Pair<String, String>>,
+        user: String,
+    ): Flow<String> = when (target.provider) {
+        Provider.CLAUDE -> claudeStream(target.model, system, history, user)
+        else -> openAiStream(target, system, history, user)
+    }
+
+    // --- Claude (Anthropic SDK) ---
+
+    private fun claudeStream(model: String, system: String, history: List<Pair<String, String>>, user: String) = callbackFlow {
+        val job = launch(Dispatchers.IO) {
+            try {
+                val b = MessageCreateParams.builder()
+                    .model(model)
+                    .maxTokens(64000L)
+                    .system(system)
+                history.forEach { (role, text) ->
+                    if (text.isBlank()) return@forEach
+                    if (role == "user") b.addUserMessage(text) else b.addAssistantMessage(text)
+                }
+                b.addUserMessage(user)
+                if (supportsAdaptive(model)) {
+                    // Show a short summary of the reasoning in the "Raciocínio" block.
+                    b.thinking(BetaThinkingConfigAdaptive.builder().display(BetaThinkingConfigAdaptive.Display.SUMMARIZED).build())
+                    b.outputConfig(BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.MEDIUM).build())
+                }
+                if (supportsFallbacks(model)) {
+                    // If a safety classifier declines, the server retries on a suitable model.
+                    b.fallbacksDefault().addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01)
+                }
+                claudeClient().beta().messages().createStreaming(b.build()).use { resp ->
+                    var inThinking = false
+                    resp.stream().forEach { ev ->
+                        ev.contentBlockDelta().ifPresent { d ->
+                            d.delta().thinking().ifPresent { t ->
+                                if (!inThinking) { trySendBlocking("<think>"); inThinking = true }
+                                trySendBlocking(t.thinking())
+                            }
+                            d.delta().text().ifPresent { t ->
+                                if (inThinking) { trySendBlocking("</think>\n"); inThinking = false }
+                                trySendBlocking(t.text())
+                            }
+                        }
+                        ev.messageDelta().ifPresent { m ->
+                            if (m.delta().stopReason().orElse(null) == BetaStopReason.REFUSAL) {
+                                trySendBlocking("\n\n_O Claude recusou responder a esta mensagem._")
+                            }
+                        }
+                    }
+                    if (inThinking) trySendBlocking("</think>\n")
+                }
+                channel.close()
+            } catch (e: AnthropicServiceException) {
+                channel.close(CloudException(httpMessage(e.statusCode(), Provider.CLAUDE)))
+            } catch (e: Exception) {
+                channel.close(if (e is CloudException) e else CloudException(netMessage(e)))
+            }
+        }
+        awaitClose { job.cancel() }
+    }
+
+    private fun supportsAdaptive(model: String) =
+        Regex("""claude-(opus|sonnet|haiku|fable|mythos)-(5|4-[6-9])""").containsMatchIn(model)
+
+    private fun supportsFallbacks(model: String) =
+        Regex("""claude-(opus-5|sonnet-5-5|fable-5-[12])""").containsMatchIn(model)
+
+    // --- OpenAI format (ChatGPT, Gemini, OpenRouter, Groq, Ollama server) ---
+
+    private fun openAiStream(target: CloudTarget, system: String, history: List<Pair<String, String>>, user: String) = flow {
+        val messages = buildJsonArray {
+            add(buildJsonObject { put("role", "system"); put("content", system) })
+            history.forEach { (role, text) ->
+                if (text.isNotBlank()) add(buildJsonObject { put("role", role); put("content", text) })
+            }
+            add(buildJsonObject { put("role", "user"); put("content", user) })
+        }
+        val body = buildJsonObject {
+            put("model", target.model)
+            put("stream", true)
+            put("messages", messages)
+        }.toString()
+        http(target.provider, "POST", "/chat/completions", body).useLines { lines ->
+            var inThinking = false
+            for (line in lines) {
+                currentCoroutineContext().ensureActive()
+                if (!line.startsWith("data:")) continue
+                val data = line.removePrefix("data:").trim()
+                if (data == "[DONE]") break
+                val delta = runCatching {
+                    Json.parseToJsonElement(data).jsonObject["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("delta")?.jsonObject
+                }.getOrNull() ?: continue
+                // Some servers (Ollama, OpenRouter, DeepSeek) send reasoning in its own field.
+                val reasoning = (delta["reasoning_content"] ?: delta["reasoning"])?.jsonPrimitive?.contentOrNull
+                if (!reasoning.isNullOrEmpty()) {
+                    if (!inThinking) { emit("<think>"); inThinking = true }
+                    emit(reasoning)
+                }
+                val text = delta["content"]?.jsonPrimitive?.contentOrNull
+                if (!text.isNullOrEmpty()) {
+                    if (inThinking) { emit("</think>\n"); inThinking = false }
+                    emit(text)
+                }
+            }
+            if (inThinking) emit("</think>\n")
+        }
+    }.flowOn(Dispatchers.IO)
+
+    private fun http(p: Provider, method: String, path: String, body: String?): java.io.BufferedReader {
+        val base = store.baseUrl(p)
+        if (!CloudStore.isAllowedUrl(base)) throw CloudException("Endereço não permitido. Use https, ou http só na rede local.")
+        val conn = try {
+            (URL(base + path).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = 15_000
+                readTimeout = 120_000
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", if (body != null) "text/event-stream" else "application/json")
+                store.key(p)?.let { setRequestProperty("Authorization", "Bearer $it") }
+                if (body != null) { doOutput = true; outputStream.use { it.write(body.toByteArray()) } }
+            }
+        } catch (e: IOException) {
+            throw CloudException(netMessage(e))
+        }
+        val code = try { conn.responseCode } catch (e: IOException) { throw CloudException(netMessage(e)) }
+        if (code !in 200..299) {
+            conn.errorStream?.close()
+            conn.disconnect()
+            throw CloudException(httpMessage(code, p))
+        }
+        return conn.inputStream.bufferedReader()
+    }
+
+    private fun httpMessage(code: Int, p: Provider) = when (code) {
+        401, 403 -> "${p.label}: chave inválida ou sem permissão."
+        402 -> "${p.label}: sem créditos na conta."
+        404 -> "${p.label}: modelo ou endereço não encontrado."
+        429 -> "${p.label}: limite de uso atingido. Tente de novo em instantes."
+        in 500..599 -> "${p.label} está instável agora (erro $code)."
+        else -> "${p.label}: erro $code."
+    }
+
+    private fun netMessage(e: Exception) = when (e) {
+        is java.net.UnknownHostException -> "Sem internet ou endereço errado."
+        is java.net.ConnectException -> "Não foi possível conectar. Se for o Ollama no PC, confira o IP e se o PC está na mesma rede."
+        is java.net.SocketTimeoutException -> "O serviço demorou demais para responder."
+        else -> e.message ?: e.javaClass.simpleName
+    }
+}

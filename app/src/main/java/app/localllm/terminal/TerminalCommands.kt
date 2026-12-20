@@ -139,9 +139,11 @@ class TerminalCommands(
 
     private suspend fun bench(id: String, println: (String) -> Unit) {
         val model = repo.installed.value.firstOrNull { it.id == id } ?: return println("Modelo não instalado.")
-        val engine = engines.ensureLoaded(model, settings.flow.first())
-        println("Medindo (128 tokens de prompt, 32 gerados)...")
-        println(engine.bench())
+        println("Medindo (512 tokens de prompt, 128 gerados, 3 vezes)...")
+        val r = engines.bench(model, settings.flow.first(), 512, 128, 3)
+            ?: return println("Benchmark disponível só no llama.cpp.")
+        println("Prompt:  %.1f ± %.1f tokens/s".format(r.ppTps, r.ppSd))
+        println("Geração: %.1f ± %.1f tokens/s".format(r.tgTps, r.tgSd))
     }
 
     private fun set(id: String, args: List<String>, println: (String) -> Unit) {

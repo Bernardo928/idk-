@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.localllm.cloud.Provider
 import app.localllm.models.*
 import app.localllm.ui.components.*
 import app.localllm.ui.theme.Dim
@@ -37,9 +38,20 @@ fun ModelsScreen(vm: ModelsViewModel, openTerminal: (String) -> Unit, openChat: 
     var toDelete by remember { mutableStateOf<InstalledModel?>(null) }
     // Quantization the person picked, per model; starts at the installed one or "Melhor".
     val chosen = remember { mutableStateMapOf<String, String>() }
+    val sheets = LocalSheets.current
+    val searchAnchor = rememberAnchor()
+    val clouds by vm.cloudConfigs.collectAsStateWithLifecycle()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dim.xxl + LocalBottomBar.current)) {
-        item(key = "title") { LargeTitle("Modelos") }
+        item(key = "title") {
+            LargeTitle("Modelos") {
+                GlassIconButton(
+                    Icons.Rounded.Search, "Buscar no Hugging Face e Ollama",
+                    { sheets.open(searchAnchor.rect) { close -> HubSheet(vm, close) } },
+                    Modifier.anchor(searchAnchor),
+                )
+            }
+        }
         item(key = "device") {
             Text(
                 "Este celular: ${Fmt.gb1(vm.device.totalRamGb)} de RAM · ${vm.device.bigCores} núcleos rápidos",
@@ -101,7 +113,7 @@ fun ModelsScreen(vm: ModelsViewModel, openTerminal: (String) -> Unit, openChat: 
                         title = m.spec.name,
                         subtitle = "${m.quant.type} · ${Fmt.gb(m.quant.sizeBytes)}${if (active) " · em uso" else ""}",
                         icon = Icons.Rounded.AutoAwesome,
-                        iconTint = if (active) p.green else p.accent,
+                        iconTint = if (active) p.green else p.label2,
                         onClick = { vm.use(m.id); openChat() },
                     ) {
                         Icon(
@@ -117,6 +129,28 @@ fun ModelsScreen(vm: ModelsViewModel, openTerminal: (String) -> Unit, openChat: 
             }
         }
 
+        item(key = "cloud") {
+            SectionHeader("Nuvem")
+            Grouped {
+                Provider.entries.forEachIndexed { i, prov ->
+                    if (i > 0) RowSeparator()
+                    val anchor = rememberAnchor()
+                    val cfg = clouds[prov]
+                    val on = cfg?.model != null && vm.isConnected(prov)
+                    Box(Modifier.anchor(anchor)) {
+                        SettingRow(
+                            title = prov.label,
+                            subtitle = if (on) cfg!!.model else if (prov == Provider.OLLAMA) "Servidor no seu PC, pela rede local" else "Conectar com chave de API",
+                            icon = if (prov == Provider.OLLAMA) Icons.Rounded.Computer else Icons.Rounded.Cloud,
+                            iconTint = if (on) p.green else p.label2,
+                            onClick = { sheets.open(anchor.rect) { close -> CloudSheet(vm, prov, close, openChat) } },
+                        ) { Icon(Icons.Rounded.ChevronRight, null, tint = p.label3) }
+                    }
+                }
+            }
+            SectionFooter("Modelos na nuvem rodam nos servidores do serviço: as mensagens saem do celular e a chave de API é cobrada à parte.")
+        }
+
         item(key = "add") {
             SectionHeader("Outros modelos")
             Grouped {
@@ -125,7 +159,7 @@ fun ModelsScreen(vm: ModelsViewModel, openTerminal: (String) -> Unit, openChat: 
                     subtitle = "pull <link .gguf do Hugging Face>",
                     icon = Icons.Rounded.Terminal, iconTint = p.label2,
                     onClick = { openTerminal(recommended.firstOrNull()?.id ?: "") },
-                ) { Icon(Icons.Rounded.ChevronRight, null, tint = p.label2) }
+                ) { Icon(Icons.Rounded.ChevronRight, null, tint = p.label3) }
             }
             SectionFooter("Cada modelo tem um terminal isolado: pasta, histórico e ajustes próprios.")
         }
@@ -173,7 +207,7 @@ private fun ModelCard(
     Grouped(Modifier.padding(top = Dim.m)) {
         Column(Modifier.padding(Dim.l)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(Icons.Rounded.AutoAwesome, p.accentFill, size = 44)
+                IconTile(Icons.Rounded.AutoAwesome, p.label, size = 44)
                 Spacer(Modifier.width(Dim.m))
                 Column(Modifier.weight(1f)) {
                     Text(spec.name, style = Type.title3, color = p.label)
@@ -227,7 +261,7 @@ private fun ModelCard(
                     )
                 }
                 installed != null && installed.quant.file == pick?.file ->
-                    FilledButton("Conversar", onUse, Modifier.fillMaxWidth(), color = p.green)
+                    FilledButton("Conversar", onUse, Modifier.fillMaxWidth())
                 installed != null && pick != null ->
                     FilledButton("Trocar para ${pick.type}", { onInstall(pick) }, Modifier.fillMaxWidth())
                 else -> {

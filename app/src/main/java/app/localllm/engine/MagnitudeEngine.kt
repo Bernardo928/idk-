@@ -108,5 +108,5 @@ class MagnitudeEngine(private val nativeLibDir: String, private val cacheDir: Fi
         process = null
     }
 
-    override suspend fun bench() = "Benchmark disponível só no llama.cpp."
+    override suspend fun bench(pp: Int, tg: Int, reps: Int): BenchNumbers? = null
 }

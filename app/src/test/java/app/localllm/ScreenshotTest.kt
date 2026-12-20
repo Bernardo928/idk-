@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -59,10 +60,21 @@ class ScreenshotTest(private val theme: ThemeMode) {
             installFake(app)
             tab("Modelos").performClick()
             shot("modelos_instalado")
+            compose.onNode(hasContentDescription("Buscar no Hugging Face e Ollama")).performClick()
+            shot("sheet_busca")
+            it.onActivity { a -> a.onBackPressedDispatcher.onBackPressed() }; compose.mainClock.advanceTimeBy(1000)
             compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Outros modelos"))
             shot("modelos2")
+            compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Nuvem"))
+            compose.onNode(hasText("Claude")).performClick()
+            shot("sheet_claude")
+            it.onActivity { a -> a.onBackPressedDispatcher.onBackPressed() }; compose.mainClock.advanceTimeBy(1000)
+            tab("Bench").performClick()
+            shot("bench")
             tab("Chat").performClick()
             shot("chat_conversa")
+            compose.onNode(hasContentDescription("Escolher modelo")).performClick()
+            shot("sheet_modelo")
         }
     }
 

@@ -14,5 +14,6 @@ object LlamaNative {
     external fun nativeAppendHistory(role: String, content: String): Int
     external fun nativeUnload()
     external fun nativeSystemInfo(): String
-    external fun nativeBench(pp: Int, tg: Int): String
+    /** [pp t/s, pp sd, tg t/s, tg sd, model bytes, params], or null on failure. */
+    external fun nativeBench(pp: Int, tg: Int, reps: Int): DoubleArray?
 }

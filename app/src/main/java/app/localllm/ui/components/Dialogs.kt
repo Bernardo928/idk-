@@ -35,6 +35,19 @@ object Fmt {
     fun gb(bytes: Long) = if (bytes <= 0) "?" else "%.2f GB".format(br, bytes / 1e9)
     fun gb1(value: Double) = "%.1f GB".format(br, value)
     fun dec(value: Float, digits: Int = 2) = "%.${digits}f".format(br, value)
+    /** 8422016 -> "8,4 M"; 3_800_000_000 -> "3,8 B". */
+    fun params(n: Long) = when {
+        n >= 1_000_000_000 -> "%.1f B".format(br, n / 1e9)
+        n >= 1_000_000 -> "%.1f M".format(br, n / 1e6)
+        n > 0 -> "%.0f mil".format(br, n / 1e3)
+        else -> "?"
+    }
+    /** Downloads and likes: 1234 -> "1,2 mil", 2_500_000 -> "2,5 mi". */
+    fun count(n: Long) = when {
+        n >= 1_000_000 -> "%.1f mi".format(br, n / 1e6)
+        n >= 1_000 -> "%.1f mil".format(br, n / 1e3)
+        else -> n.toString()
+    }
 }
 
 /** One button of an [AppAlert]. */

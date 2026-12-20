@@ -104,6 +104,12 @@ class EngineManager(
         owner = newOwner
     }
 
+    /** Runs the speed test on [model]; the next chat or terminal turn replays its history. */
+    suspend fun bench(model: InstalledModel, s: AppSettings, pp: Int, tg: Int, reps: Int): BenchNumbers? {
+        val engine = ensureLoaded(model, s)
+        return try { engine.bench(pp, tg, reps) } finally { owner = "" }
+    }
+
     suspend fun unload() = mutex.withLock {
         current?.unload()
         current = null; loadedKey = null

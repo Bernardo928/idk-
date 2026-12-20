@@ -5,6 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.localllm.LocalLlmApp
+import app.localllm.cloud.CloudStore
+import app.localllm.cloud.CloudTarget
+import app.localllm.cloud.Provider
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -53,4 +56,64 @@ class ModelsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun use(id: String) = viewModelScope.launch { a.settings.setActiveModel(id) }
+
+    // --- Hugging Face / Ollama ---
+
+    fun installHub(m: HubModel, f: HubFile) {
+        val (spec, q) = Hub.toSpec(m, f)
+        install(spec, q)
+    }
+
+    /** "Melhor" for a hub file list: the advisor's pick among files whose quant it knows. */
+    fun bestHub(files: List<HubFile>): HubFile? {
+        val spec = ModelSpec("x", "x", "x", "?", "", "", repo = "x", quants = files.map { QuantFile(it.quant?.label ?: it.label, it.file, it.sizeBytes) })
+        val pick = best(spec) ?: return null
+        return files.firstOrNull { it.file == pick.file && it.quant != null }
+    }
+
+    fun fitsHub(f: HubFile) = QuantAdvisor.fits(
+        ModelSpec("x", "x", "x", "?", "", "", repo = "x", quants = emptyList()),
+        QuantFile(f.quant?.label ?: "GGUF", f.file, f.sizeBytes), device.totalRamBytes, ctx(), settings.value?.liteMode == true,
+    )
+
+    // --- Cloud services ---
+
+    val cloudConfigs = a.cloud.configs
+    fun isConnected(p: Provider) = a.cloud.isConnected(p)
+    fun baseUrl(p: Provider) = a.cloud.baseUrl(p)
+
+    /** Saves the key (and address), checks it by listing models. Returns an error or null. */
+    suspend fun connect(p: Provider, key: String, base: String?): String? {
+        val url = base?.trim()?.trimEnd('/')?.ifEmpty { null }
+        if (url != null && !CloudStore.isAllowedUrl(url)) return "Use https, ou http só para um PC na rede local."
+        if (p.needsKey && key.isBlank() && !a.cloud.hasKey(p)) return "Cole a chave de API."
+        if (key.isNotBlank()) a.cloud.setKey(p, key)
+        val old = a.cloud.config(p)
+        a.cloud.save(p, old.copy(baseUrl = url ?: old.baseUrl))
+        return try {
+            val models = a.cloudClient.listModels(p)
+            val pick = old.model?.takeIf { it in models } ?: defaultCloudModel(p, models)
+            a.cloud.save(p, a.cloud.config(p).copy(models = models, model = pick))
+            null
+        } catch (e: Exception) {
+            if (old.models.isEmpty()) a.cloud.disconnect(p)
+            e.message ?: "Falha ao conectar"
+        }
+    }
+
+    private fun defaultCloudModel(p: Provider, models: List<String>): String? = when (p) {
+        Provider.CLAUDE -> "claude-opus-5-5".takeIf { it in models } ?: models.firstOrNull()
+        else -> models.firstOrNull()
+    }
+
+    fun chooseCloud(p: Provider, model: String) = viewModelScope.launch {
+        a.cloud.save(p, a.cloud.config(p).copy(model = model))
+        a.settings.setActiveModel(CloudTarget(p, model).key)
+    }
+
+    fun disconnect(p: Provider) = viewModelScope.launch {
+        a.cloud.disconnect(p)
+        val active = CloudTarget.parse(a.settings.flow.first().activeModelId)
+        if (active?.provider == p) a.settings.setActiveModel(null)
+    }
 }

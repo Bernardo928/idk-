@@ -8,7 +8,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Cleartext only for an Ollama server on the local network; CloudStore.isAllowedUrl
+         refuses plain HTTP to any public address. -->
     <application
+        android:usesCleartextTraffic="true"
         android:name=".LocalLlmApp"
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"

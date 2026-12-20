@@ -25,6 +25,9 @@ open class LocalLlmApp : Application() {
         val libDir = applicationInfo.nativeLibraryDir.orEmpty() // null under Robolectric
         EngineManager(models, device, { LlamaCppEngine(libDir) }, MagnitudeEngine(libDir, cacheDir))
     }
+    val cloud by lazy { app.localllm.cloud.CloudStore(this) }
+    val cloudClient by lazy { app.localllm.cloud.CloudClient(cloud) }
+    val bench by lazy { app.localllm.bench.BenchStore(this) }
     val terminals by lazy { TerminalManager(this, TerminalCommands(models, engines, settings, device)) }
 
     override fun onTrimMemory(level: Int) {
