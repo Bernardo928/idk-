@@ -10,4 +10,6 @@ class ThinkingTest {
     @Test fun streamingBlock() = assertEquals("pensando ainda" to "", Thinking.split("<think>pensando ainda"))
     @Test fun onlyClosingTag() = assertEquals("raciocínio" to "Fim", Thinking.split("raciocínio</think>Fim"))
     @Test fun answerOnly() = assertEquals("Fim", Thinking.answer("<think>x</think>Fim"))
+    @Test fun gemma4Channel() = assertEquals("Analisar" to "Oi!", Thinking.split("<|channel>thought\nAnalisar\n<channel|>Oi!"))
+    @Test fun gemma4Streaming() = assertEquals("Analis" to "", Thinking.split("<|channel>thought\nAnalis"))
 }

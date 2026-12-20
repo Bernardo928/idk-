@@ -23,12 +23,20 @@ open class LocalLlmApp : Application() {
     val models by lazy { ModelRepository(this) }
     val engines by lazy {
         val libDir = applicationInfo.nativeLibraryDir.orEmpty() // null under Robolectric
-        EngineManager(models, device, { LlamaCppEngine(libDir) }, MagnitudeEngine(libDir, cacheDir))
+        val am = getSystemService(android.app.ActivityManager::class.java)
+        EngineManager(models, device, { LlamaCppEngine(libDir) }, MagnitudeEngine(libDir, cacheDir)) {
+            android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.availMem
+        }
     }
     val cloud by lazy { app.localllm.cloud.CloudStore(this) }
     val cloudClient by lazy { app.localllm.cloud.CloudClient(cloud) }
     val bench by lazy { app.localllm.bench.BenchStore(this) }
     val terminals by lazy { TerminalManager(this, TerminalCommands(models, engines, settings, device)) }
+
+    override fun onCreate() {
+        super.onCreate()
+        CrashReport.install(this)
+    }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)

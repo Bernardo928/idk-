@@ -5,8 +5,14 @@ object Thinking {
     private const val OPEN = "<think>"
     private const val CLOSE = "</think>"
 
+    // Gemma 4 marks reasoning with its own channel tokens.
+    private const val G_OPEN = "<|channel>thought"
+    private const val G_CLOSE = "<channel|>"
+
     fun split(text: String): Pair<String, String> {
-        val t = text.trimStart()
+        val t = text.trimStart().let {
+            if (it.startsWith(G_OPEN) || it.contains(G_CLOSE)) it.replace(G_OPEN, OPEN).replace(G_CLOSE, CLOSE) else it
+        }
         if (!t.startsWith(OPEN)) {
             // Some templates open the block in the prompt: the reply then only has the closing tag.
             val close = t.indexOf(CLOSE)

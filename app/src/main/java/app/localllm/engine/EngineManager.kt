@@ -28,6 +28,8 @@ class EngineManager(
     private val device: DeviceProfile,
     llamaProvider: () -> LlamaCppEngine,
     val magnitude: MagnitudeEngine,
+    /** Free RAM right now, in bytes (ActivityManager.MemoryInfo.availMem). */
+    private val availRam: () -> Long = { Long.MAX_VALUE },
 ) {
     /** Created on first use (loads the native libraries), never on the main thread. */
     val llama: LlamaCppEngine by lazy(llamaProvider)
@@ -58,13 +60,23 @@ class EngineManager(
     /** Loads [model] if it is not loaded yet with the same settings. Returns the engine. */
     suspend fun ensureLoaded(model: InstalledModel, s: AppSettings): LlmEngine = withContext(Dispatchers.Default) { mutex.withLock {
         val p = params(model.id)
-        val ctx = p.contextSize ?: s.contextSize.takeIf { it > 0 } ?: device.autoContext(s.liteMode)
+        // Normal mode copies part of the weights into extra RAM (repack, ~half the file) on
+        // top of the mapped file. Without enough free RAM Android kills the app mid-load:
+        // use lite mode for this load instead (weights stay in the reclaimable page cache).
+        val modelBytes = repo.ggufOf(model).length()
+        val lowRam = !s.liteMode && availRam() < modelBytes + modelBytes / 2 + 800_000_000L
+        val lite = s.liteMode || lowRam
+        val ctx = p.contextSize ?: s.contextSize.takeIf { it > 0 } ?: device.autoContext(lite)
         val temp = p.temperature ?: s.temperature
         val useMagnitude = s.engine == EngineKind.MAGNITUDE && magnitude.available
-        val key = listOf(model.id, model.quant.file, ctx, temp, s.liteMode, useMagnitude).joinToString("|")
+        val key = listOf(model.id, model.quant.file, ctx, temp, lite, useMagnitude).joinToString("|")
         current?.let { if (key == loadedKey) return@withLock it }
 
         _state.value = EngineState.Loading(model.id)
+        app.localllm.CrashReport.note(
+            "Último: carregando ${model.spec.name} ${model.quant.type} (${model.quant.sizeBytes / 1_000_000} MB), " +
+                "contexto $ctx, ${device.inferenceThreads} threads, lite=$lite${if (lowRam) " (automático: pouca RAM livre, ${availRam() / 1_000_000} MB)" else ""}, motor=${if (useMagnitude) "magnitude" else "llama.cpp"}"
+        )
         current?.unload()
         val engine: LlmEngine = if (useMagnitude) magnitude else llama
         try {
@@ -74,7 +86,7 @@ class EngineManager(
                     contextSize = ctx,
                     threads = device.inferenceThreads,
                     temperature = temp,
-                    liteMode = s.liteMode,
+                    liteMode = lite,
                     systemPrompt = systemPromptFor(model.id, s),
                 )
             )
@@ -87,6 +99,10 @@ class EngineManager(
         loadedKey = key
         owner = "" // nobody: the next claim replays its history
         _state.value = EngineState.Ready(model.id, engine.name, ctx, device.inferenceThreads)
+        app.localllm.CrashReport.note(
+            "Último: ${model.spec.name} ${model.quant.type} carregado e gerando, contexto $ctx, " +
+                "${device.inferenceThreads} threads, lite=$lite"
+        )
         engine
     } }
 

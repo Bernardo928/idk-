@@ -62,7 +62,10 @@ import app.localllm.ui.theme.LocalLlmTheme
 import app.localllm.ui.theme.LocalPalette
 import app.localllm.ui.theme.Palettes
 import app.localllm.ui.theme.Type
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // Filled glyph when selected, outlined otherwise (tab-bars.md: prefer filled symbols).
 private enum class Tab(val label: String, val on: ImageVector, val off: ImageVector) {
@@ -121,6 +124,17 @@ private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewMo
     val active by chatVm.activeModel.collectAsStateWithLifecycle()
     // First launch with nothing installed: open on Models, where the "Instalar?" buttons are.
     LaunchedEffect(Unit) { if (installed.isEmpty()) tab = Tab.MODELS }
+    // The app closed abnormally last time: say why, so it can be copied and sent.
+    var crash by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        val report = withContext(Dispatchers.IO) { CrashReport.takePending(app) } ?: return@LaunchedEffect
+        // It died while a model was loaded or answering: the usual cause is RAM. Switch to
+        // lite mode so the next message does not kill the app again.
+        val usingModel = "Último:" in report
+        val lite = app.settings.flow.first().liteMode
+        if (usingModel && !lite) app.settings.setLiteMode(true)
+        crash = report + if (usingModel && !lite) "\n\nAtivei o Modo leve para evitar outro fechamento. Dá para desligar em Ajustes." else ""
+    }
     val liquid = liquidGlassOn(app)
     val backdrop = rememberLayerBackdrop()
     val sheets = remember { SheetHost() }
@@ -159,6 +173,21 @@ private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewMo
                     }
                 }
                 SheetLayer(sheets)
+            }
+            crash?.let { report ->
+                AppAlert(
+                    title = "O app fechou sozinho",
+                    message = report.takeLast(900),
+                    actions = listOf(
+                        AlertAction("Fechar") { crash = null },
+                        AlertAction("Copiar relatório", bold = true) {
+                            val cm = app.getSystemService(android.content.ClipboardManager::class.java)
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("LocalLLM crash", report))
+                            crash = null
+                        },
+                    ),
+                    onDismiss = { crash = null },
+                )
             }
         }
     }

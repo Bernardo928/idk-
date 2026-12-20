@@ -13,8 +13,10 @@ import java.util.concurrent.Executors
 class LlamaCppEngine(nativeLibDir: String) : LlmEngine {
     override val name = "llama.cpp"
 
+    // 64 MB stack: chat templates are rendered by a recursive Jinja engine, and the default
+    // ~1 MB of an Android thread overflows on the big templates of newer models (SIGSEGV).
     private val thread = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "llama").apply { priority = Thread.MAX_PRIORITY }
+        Thread(null, r, "llama", 64L shl 20).apply { priority = Thread.MAX_PRIORITY }
     }.asCoroutineDispatcher()
 
     private var loaded = false

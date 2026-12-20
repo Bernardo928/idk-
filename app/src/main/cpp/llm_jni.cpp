@@ -11,6 +11,7 @@
 #include <cmath>
 #include <iomanip>
 #include <sstream>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -42,11 +43,32 @@ std::string g_pending_utf8;
 std::ostringstream g_assistant;
 bool g_turn_open = false;
 
+// GetStringUTFChars returns "modified UTF-8": an emoji comes out as two 3-byte surrogates,
+// which the tokenizer sees as garbage. Read UTF-16 and encode real UTF-8.
 std::string jstr(JNIEnv *env, jstring s) {
     if (!s) return {};
-    const char *c = env->GetStringUTFChars(s, nullptr);
-    std::string out(c);
-    env->ReleaseStringUTFChars(s, c);
+    const jsize n = env->GetStringLength(s);
+    const jchar *c = env->GetStringChars(s, nullptr);
+    std::string out;
+    out.reserve(n * 3);
+    for (jsize i = 0; i < n; i++) {
+        uint32_t cp = c[i];
+        if (cp >= 0xD800 && cp <= 0xDBFF && i + 1 < n && c[i + 1] >= 0xDC00 && c[i + 1] <= 0xDFFF) {
+            cp = 0x10000 + ((cp - 0xD800) << 10) + (c[i + 1] - 0xDC00);
+            i++;
+        } else if (cp >= 0xD800 && cp <= 0xDFFF) {
+            cp = 0xFFFD;  // lone surrogate
+        }
+        if (cp < 0x80) out += (char) cp;
+        else if (cp < 0x800) { out += (char) (0xC0 | (cp >> 6)); out += (char) (0x80 | (cp & 0x3F)); }
+        else if (cp < 0x10000) {
+            out += (char) (0xE0 | (cp >> 12)); out += (char) (0x80 | ((cp >> 6) & 0x3F)); out += (char) (0x80 | (cp & 0x3F));
+        } else {
+            out += (char) (0xF0 | (cp >> 18)); out += (char) (0x80 | ((cp >> 12) & 0x3F));
+            out += (char) (0x80 | ((cp >> 6) & 0x3F)); out += (char) (0x80 | (cp & 0x3F));
+        }
+    }
+    env->ReleaseStringChars(s, c);
     return out;
 }
 
@@ -164,6 +186,35 @@ bool valid_utf8(const std::string &s) {
         b += n;
     }
     return true;
+}
+
+// NewStringUTF wants "modified UTF-8": a 4-byte sequence (emoji) or a NUL byte in model
+// output can abort the app. Convert to UTF-16 ourselves and use NewString instead.
+jstring to_jstring(JNIEnv *env, const std::string &s) {
+    std::u16string out;
+    out.reserve(s.size());
+    const auto *b = (const unsigned char *) s.data();
+    const auto *end = b + s.size();
+    while (b < end) {
+        uint32_t cp;
+        int n;
+        if (*b < 0x80) { cp = *b; n = 1; }
+        else if ((*b & 0xE0) == 0xC0) { cp = *b & 0x1F; n = 2; }
+        else if ((*b & 0xF0) == 0xE0) { cp = *b & 0x0F; n = 3; }
+        else if ((*b & 0xF8) == 0xF0) { cp = *b & 0x07; n = 4; }
+        else { out.push_back(0xFFFD); b++; continue; }
+        if (end - b < n) { out.push_back(0xFFFD); break; }
+        for (int i = 1; i < n; i++) cp = (cp << 6) | (b[i] & 0x3F);
+        b += n;
+        if (cp >= 0x10000) {
+            cp -= 0x10000;
+            out.push_back((char16_t) (0xD800 + (cp >> 10)));
+            out.push_back((char16_t) (0xDC00 + (cp & 0x3FF)));
+        } else {
+            out.push_back((char16_t) cp);
+        }
+    }
+    return env->NewString((const jchar *) out.data(), (jsize) out.size());
 }
 
 void reset_chat() {
@@ -312,8 +363,11 @@ JNI_FN(jstring, nativeNextToken)(JNIEnv *env, jobject) {
     g_pos++;
 
     g_pending_utf8 += common_token_to_piece(g_context, id);
-    if (!valid_utf8(g_pending_utf8)) return env->NewStringUTF("");
-    jstring out = env->NewStringUTF(g_pending_utf8.c_str());
+    if (!valid_utf8(g_pending_utf8)) {
+        // A token can end mid-character; give up after 4 bytes so a broken byte cannot stall.
+        if (g_pending_utf8.size() < 4) return to_jstring(env, "");
+    }
+    jstring out = to_jstring(env, g_pending_utf8);
     g_assistant << g_pending_utf8;
     g_pending_utf8.clear();
     return out;
