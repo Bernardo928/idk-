@@ -28,6 +28,7 @@ class LlamaCppEngine(nativeLibDir: String, safeCpu: Boolean = false) : LlmEngine
 
     override suspend fun load(cfg: LoadConfig) = withContext(thread) {
         if (loaded) LlamaNative.nativeUnload()
+        app.localllm.CrashReport.phase = "carregando"
         val rc = LlamaNative.nativeLoad(cfg.modelPath, cfg.contextSize, cfg.threads, cfg.temperature, cfg.liteMode)
         if (rc != 0) throw EngineException(
             when (rc) {
@@ -37,20 +38,25 @@ class LlamaCppEngine(nativeLibDir: String, safeCpu: Boolean = false) : LlmEngine
             }
         )
         loaded = true
+        app.localllm.CrashReport.phase = "pronto"
         if (LlamaNative.nativeSetSystemPrompt(cfg.systemPrompt) != 0) throw EngineException("Prompt de sistema longo demais.")
     }
 
     override fun generate(prompt: String, maxTokens: Int): Flow<String> = flow {
         if (!loaded) throw EngineException("Nenhum modelo carregado.")
+        app.localllm.CrashReport.phase = "lendo a mensagem (${prompt.length} caracteres)"
         if (LlamaNative.nativeStartTurn(prompt, maxTokens) != 0) throw EngineException("Falha ao processar a mensagem.")
+        var n = 0
         try {
             while (true) {
                 currentCoroutineContext().ensureActive()
+                app.localllm.CrashReport.phase = "gerando token ${++n}"
                 val piece = LlamaNative.nativeNextToken() ?: break
                 if (piece.isNotEmpty()) emit(piece)
             }
         } finally {
             LlamaNative.nativeEndTurn()
+            app.localllm.CrashReport.phase = "pronto"
         }
     }.flowOn(thread)
 
@@ -64,6 +70,7 @@ class LlamaCppEngine(nativeLibDir: String, safeCpu: Boolean = false) : LlmEngine
     override suspend fun unload() = withContext(thread) {
         if (loaded) LlamaNative.nativeUnload()
         loaded = false
+        app.localllm.CrashReport.phase = ""
     }
 
     override suspend fun bench(pp: Int, tg: Int, reps: Int): BenchNumbers? = withContext(thread) {

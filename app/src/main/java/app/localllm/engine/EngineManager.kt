@@ -100,7 +100,7 @@ class EngineManager(
         owner = "" // nobody: the next claim replays its history
         _state.value = EngineState.Ready(model.id, engine.name, ctx, device.inferenceThreads)
         app.localllm.CrashReport.note(
-            "Último: ${model.spec.name} ${model.quant.type} carregado e gerando, contexto $ctx, " +
+            "Último: ${model.spec.name} ${model.quant.type} carregado, contexto $ctx, " +
                 "${device.inferenceThreads} threads, lite=$lite"
         )
         engine

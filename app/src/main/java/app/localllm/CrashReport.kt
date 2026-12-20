@@ -32,11 +32,49 @@ object CrashReport {
     /** Last thing the app was doing (model, context size...), added to the report. */
     fun note(text: String) { runCatching { dir?.let { File(it, "breadcrumb.txt").writeText("$text\nCPU: $cpuNote") } } }
 
+    /** What the engine is doing right now ("" = nothing loaded). Sampled with memory below. */
+    @Volatile var phase: String = ""
+
     private fun breadcrumb(context: Context) =
-        runCatching { File(context.filesDir, "breadcrumb.txt").readText() }.getOrDefault("")
+        runCatching { File(context.filesDir, "breadcrumb.txt").readText() }.getOrDefault("") +
+            runCatching { "\n" + File(context.filesDir, MEM).readText() }.getOrDefault("")
+
+    private const val MEM = "mem.txt"
+
+    /**
+     * Once a second while a model is in use, write memory and heat to [MEM]. A kill
+     * (SIGKILL) gives no stack trace: this last sample is what shows what led to it.
+     */
+    private fun startSampler(context: Context) {
+        val pm = context.getSystemService(android.os.PowerManager::class.java)
+        val file = File(context.filesDir, MEM)
+        val start = System.currentTimeMillis()
+        Thread({
+            while (true) {
+                runCatching {
+                    val ph = phase
+                    if (ph.isNotEmpty()) {
+                        val status = File("/proc/self/status").readLines()
+                        fun kb(key: String) = status.firstOrNull { it.startsWith(key) }
+                            ?.filter { it.isDigit() }?.toLongOrNull()?.div(1024) ?: -1
+                        val avail = File("/proc/meminfo").useLines { l -> l.firstOrNull { it.startsWith("MemAvailable") } }
+                            ?.filter { it.isDigit() }?.toLongOrNull()?.div(1024) ?: -1
+                        val heat = if (Build.VERSION.SDK_INT >= 29) pm.currentThermalStatus else -1
+                        file.writeText(
+                            "Memória (último segundo): fase=$ph · RSS ${kb("VmRSS")} MB (pico ${kb("VmHWM")} MB, " +
+                                "anon ${kb("RssAnon")} MB) · livre no sistema $avail MB · térmico $heat · " +
+                                "app aberto há ${(System.currentTimeMillis() - start) / 1000}s"
+                        )
+                    }
+                }
+                Thread.sleep(1000)
+            }
+        }, "mem-sampler").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+    }
 
     fun install(context: Context) {
         dir = context.filesDir
+        startSampler(context)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
             runCatching {
@@ -49,7 +87,10 @@ object CrashReport {
     }
 
     /** The report of the last abnormal exit not shown yet, or null. Marks it as shown. */
-    fun takePending(context: Context): String? {
+    fun takePending(context: Context): String? =
+        takePendingInner(context).also { runCatching { File(context.filesDir, MEM).delete() } }
+
+    private fun takePendingInner(context: Context): String? {
         val own = File(context.filesDir, FILE)
         if (own.exists()) {
             val text = own.readText()
