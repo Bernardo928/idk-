@@ -19,9 +19,18 @@ object CrashReport {
     private const val SEEN = "seen_exit"
 
     private var dir: File? = null
+    private const val SAFE_CPU = "safe_cpu"
+
+    /** CPU features chosen by the native init (written into the breadcrumb). */
+    @Volatile var cpuNote: String = ""
+
+    /** After a native crash with a model in use: load the plain ARMv8.2 CPU build. */
+    fun safeCpu(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(SAFE_CPU, false)
+    fun setSafeCpu(context: Context, on: Boolean) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(SAFE_CPU, on).apply()
 
     /** Last thing the app was doing (model, context size...), added to the report. */
-    fun note(text: String) { runCatching { dir?.let { File(it, "breadcrumb.txt").writeText(text) } } }
+    fun note(text: String) { runCatching { dir?.let { File(it, "breadcrumb.txt").writeText("$text\nCPU: $cpuNote") } } }
 
     private fun breadcrumb(context: Context) =
         runCatching { File(context.filesDir, "breadcrumb.txt").readText() }.getOrDefault("")

@@ -12,6 +12,10 @@
 #include <iomanip>
 #include <sstream>
 #include <cstdint>
+#include <cstdlib>
+#if defined(__linux__)
+#include <sys/auxv.h>
+#endif
 #include <string>
 #include <vector>
 
@@ -244,11 +248,34 @@ void free_all() {
 #define GUARD_END(fail) } catch (const std::exception &e) { LOGe("%s: %s", __func__, e.what()); return fail; } \
                         catch (...) { LOGe("%s: unknown error", __func__); return fail; }
 
-JNI_FN(void, nativeInit)(JNIEnv *env, jobject, jstring native_lib_dir) {
+// safe: after a native crash, load the plain ARMv8.2 CPU build (no SVE/SME) instead of the
+// best variant for this CPU. Returns the CPU features in use, for the crash report.
+JNI_FN(jstring, nativeInit)(JNIEnv *env, jobject, jstring native_lib_dir, jboolean safe) {
     llama_log_set(aichat_android_log_callback, nullptr);
     const auto dir = jstr(env, native_lib_dir);
-    ggml_backend_load_all_from_path(dir.c_str());
+    std::string note;
+#if defined(__aarch64__) && defined(__linux__)
+    // KleidiAI picks SME matmul kernels at run time. CPUs with SME but without SME2
+    // (Snapdragon 8 Elite Gen 5) crash with SIGILL in such kernels in other apps: keep
+    // KleidiAI on NEON/i8mm there. Must be set before the CPU backend reads it.
+    const unsigned long hw2 = getauxval(AT_HWCAP2);
+    const bool sme = hw2 & (1UL << 23);   // HWCAP2_SME
+    const bool sme2 = hw2 & (1UL << 37);  // HWCAP2_SME2
+    if ((sme && !sme2) || safe) {
+        setenv("GGML_KLEIDIAI_SME", "0", 1);
+        note += "kleidiai-sme=off ";
+    }
+    note += sme ? (sme2 ? "sme2 " : "sme ") : "";
+#endif
+    bool loaded = false;
+    if (safe) {
+        const auto lib = dir + "/libggml-cpu-android_armv8.2_2.so";
+        loaded = ggml_backend_load(lib.c_str()) != nullptr;
+        note += loaded ? "cpu=armv8.2 (seguro) " : "cpu=seguro-indisponivel ";
+    }
+    if (!loaded) ggml_backend_load_all_from_path(dir.c_str());
     llama_backend_init();
+    return to_jstring(env, note);
 }
 
 JNI_FN(jint, nativeLoad)(JNIEnv *env, jobject, jstring jpath, jint n_ctx, jint n_threads,

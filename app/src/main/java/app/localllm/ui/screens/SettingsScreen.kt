@@ -1,5 +1,6 @@
 package app.localllm.ui.screens
 
+import app.localllm.CrashReport
 import app.localllm.LocalBottomBar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,6 +88,12 @@ fun SettingsScreen(app: LocalLlmApp) {
                     "Modo leve", icon = Icons.Rounded.Speed, iconTint = p.orange,
                     subtitle = "Para celulares com pouca RAM",
                 ) { Toggle(s.liteMode, { v -> scope.launch { repo.setLiteMode(v) } }, "Modo leve") }
+                RowSeparator()
+                var safe by remember { mutableStateOf(CrashReport.safeCpu(app)) }
+                SettingRow(
+                    "CPU seguro", icon = Icons.Rounded.Memory, iconTint = p.label2,
+                    subtitle = "Instruções básicas de ARM. Use se o app fechar ao responder. Vale ao reabrir o app.",
+                ) { Toggle(safe, { v -> safe = v; CrashReport.setSafeCpu(app, v) }, "CPU seguro") }
                 RowSeparator()
                 Column(Modifier.padding(Dim.l)) {
                     Text("Motor de inferência", style = Type.body, color = p.label)

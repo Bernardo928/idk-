@@ -10,7 +10,7 @@ import java.util.concurrent.Executors
  * llama.cpp through JNI. Every native call runs on one dedicated thread, so
  * the UI thread never blocks and the native state is never touched twice at once.
  */
-class LlamaCppEngine(nativeLibDir: String) : LlmEngine {
+class LlamaCppEngine(nativeLibDir: String, safeCpu: Boolean = false) : LlmEngine {
     override val name = "llama.cpp"
 
     // 64 MB stack: chat templates are rendered by a recursive Jinja engine, and the default
@@ -22,7 +22,8 @@ class LlamaCppEngine(nativeLibDir: String) : LlmEngine {
     private var loaded = false
 
     init {
-        runBlocking(thread) { LlamaNative.nativeInit(nativeLibDir) }
+        val cpu = runBlocking(thread) { LlamaNative.nativeInit(nativeLibDir, safeCpu) }
+        app.localllm.CrashReport.cpuNote = cpu
     }
 
     override suspend fun load(cfg: LoadConfig) = withContext(thread) {

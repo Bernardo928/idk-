@@ -7,7 +7,7 @@ public class RealChat {
         long stack = Long.parseLong(a[3]);
         Thread t = new Thread(null, () -> {
             LlamaNative n = new LlamaNative();
-            n.nativeInit(a[1]);
+            n.nativeInit(a[1], false);
             boolean lite = a.length > 4 && a[4].equals("lite");
             int rc = n.nativeLoad(a[2], lite ? 1024 : 4096, 4, 0.7f, lite);
             System.out.println("load=" + rc);

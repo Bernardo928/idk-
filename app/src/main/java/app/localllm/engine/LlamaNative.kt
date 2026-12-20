@@ -4,7 +4,7 @@ package app.localllm.engine
 object LlamaNative {
     init { System.loadLibrary("localllm") }
 
-    external fun nativeInit(nativeLibDir: String)
+    external fun nativeInit(nativeLibDir: String, safe: Boolean): String
     external fun nativeLoad(path: String, nCtx: Int, nThreads: Int, temp: Float, lite: Boolean): Int
     external fun nativeSetSystemPrompt(prompt: String): Int
     external fun nativeStartTurn(prompt: String, nPredict: Int): Int

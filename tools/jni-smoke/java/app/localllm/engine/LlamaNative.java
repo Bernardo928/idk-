@@ -1,6 +1,6 @@
 package app.localllm.engine;
 public class LlamaNative {
-    public native void nativeInit(String dir);
+    public native String nativeInit(String dir, boolean safe);
     public native int nativeLoad(String path, int nCtx, int nThreads, float temp, boolean lite);
     public native int nativeSetSystemPrompt(String p);
     public native int nativeStartTurn(String p, int n);
@@ -15,7 +15,7 @@ public class LlamaNative {
     public static void main(String[] a) {
         System.load(a[0]);
         LlamaNative n = new LlamaNative();
-        n.nativeInit(a[1]);
+        System.out.println("init=" + n.nativeInit(a[1], false));
         for (boolean lite : new boolean[]{false, true}) {
             int rc = n.nativeLoad(a[2], 256, 2, 0.7f, lite);
             System.out.println("lite=" + lite + " load=" + rc);

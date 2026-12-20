@@ -24,7 +24,7 @@ open class LocalLlmApp : Application() {
     val engines by lazy {
         val libDir = applicationInfo.nativeLibraryDir.orEmpty() // null under Robolectric
         val am = getSystemService(android.app.ActivityManager::class.java)
-        EngineManager(models, device, { LlamaCppEngine(libDir) }, MagnitudeEngine(libDir, cacheDir)) {
+        EngineManager(models, device, { LlamaCppEngine(libDir, CrashReport.safeCpu(this)) }, MagnitudeEngine(libDir, cacheDir)) {
             android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.availMem
         }
     }

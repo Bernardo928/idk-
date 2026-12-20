@@ -128,12 +128,21 @@ private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewMo
     var crash by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         val report = withContext(Dispatchers.IO) { CrashReport.takePending(app) } ?: return@LaunchedEffect
-        // It died while a model was loaded or answering: the usual cause is RAM. Switch to
-        // lite mode so the next message does not kill the app again.
+        // It died while a model was loaded or answering. Memory kill: switch to lite mode.
+        // Native crash (e.g. an instruction this CPU lacks): switch to the safe CPU build.
         val usingModel = "Último:" in report
+        val memory = "memória" in report.substringBefore('\n')
+        val native = report.startsWith("Crash no código nativo")
         val lite = app.settings.flow.first().liteMode
-        if (usingModel && !lite) app.settings.setLiteMode(true)
-        crash = report + if (usingModel && !lite) "\n\nAtivei o Modo leve para evitar outro fechamento. Dá para desligar em Ajustes." else ""
+        var extra = ""
+        if (usingModel && memory && !lite) {
+            app.settings.setLiteMode(true)
+            extra = "\n\nAtivei o Modo leve para evitar outro fechamento. Dá para desligar em Ajustes."
+        } else if (native && !CrashReport.safeCpu(app)) {
+            CrashReport.setSafeCpu(app, true)
+            extra = "\n\nAtivei o modo CPU seguro (instruções básicas de ARM). Pode ficar mais lento."
+        }
+        crash = report + extra
     }
     val liquid = liquidGlassOn(app)
     val backdrop = rememberLayerBackdrop()
