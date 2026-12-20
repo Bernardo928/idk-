@@ -68,11 +68,20 @@ object CrashReport {
             ApplicationExitInfo.REASON_LOW_MEMORY -> "Fechado pelo Android por falta de memória"
             ApplicationExitInfo.REASON_ANR -> "Travou (não respondeu)"
             ApplicationExitInfo.REASON_CRASH -> "Crash em Kotlin"
-            ApplicationExitInfo.REASON_SIGNALED -> if (last.status == 9) "Morto pelo sistema (provavelmente memória)" else "Encerrado por sinal ${last.status}"
+            ApplicationExitInfo.REASON_SIGNALED -> if (last.status == 9) "Morto com sinal 9 (o Android não disse o motivo)" else "Encerrado por sinal ${last.status}"
             else -> return null // normal exits: closed by the person, update, etc.
         }
         val mem = "RAM usada: ${last.pss / 1024} MB (PSS), ${last.rss / 1024} MB (RSS)"
-        return "$why\n${last.description.orEmpty()}\n$mem\nsinal/status: ${last.status}\n${device()}\n${breadcrumb(context)}"
+        // Was the app on screen or in the background when it died? Tells a memory kill
+        // from a vendor battery manager or a swipe from recents.
+        val where = when {
+            last.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND -> "na tela"
+            last.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE -> "visível"
+            last.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE -> "em serviço"
+            else -> "em segundo plano"
+        }
+        val ago = (System.currentTimeMillis() - last.timestamp) / 1000
+        return "$why\n${last.description.orEmpty()}\n$mem\nsinal/status: ${last.status} · ${where} (importance ${last.importance}) · há ${ago}s\n${device()}\n${breadcrumb(context)}"
     }
 
     private fun markExitSeen(context: Context) {

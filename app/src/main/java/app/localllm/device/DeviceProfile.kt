@@ -33,7 +33,11 @@ data class DeviceProfile(
             return DeviceProfile(mi.totalMem, cores, countBigCores(cores), readFeatures())
         }
 
-        /** Cores whose max frequency is at least 80% of the fastest core. */
+        /**
+         * Cores whose max frequency is at least 70% of the fastest core.
+         * 80% was too strict: on a 2+6 chip (prime 4.6 GHz, performance 3.62 GHz = 79%) it kept
+         * only the 2 prime cores. Little cores sit near 60%, so 70% still leaves them out.
+         */
         private fun countBigCores(cores: Int): Int {
             val freqs = (0 until cores).mapNotNull { i ->
                 runCatching {
@@ -42,7 +46,7 @@ data class DeviceProfile(
             }
             if (freqs.isEmpty()) return (cores - 2).coerceAtLeast(2)
             val max = freqs.max()
-            return freqs.count { it >= max * 0.8 }.coerceAtLeast(2)
+            return freqs.count { it >= max * 0.7 }.coerceAtLeast(2)
         }
 
         private fun readFeatures(): Set<String> = runCatching {
