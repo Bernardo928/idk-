@@ -84,7 +84,7 @@ fun ChatScreen(vm: ChatViewModel, models: ModelsViewModel, openModels: () -> Uni
     }
 
     Column(Modifier.fillMaxSize()) {
-        val title = cloud?.model ?: active?.spec?.name
+        val title = cloud?.provider?.label ?: active?.spec?.name
         if (title == null) {
             Welcome(models, openModels)
         } else {
@@ -240,7 +240,7 @@ private fun UserBubble(m: ChatMessage) {
 
 private fun ChatPhase.label() = when (this) {
     ChatPhase.Idle -> ""
-    ChatPhase.Opening -> "Abrindo a IA"
+    ChatPhase.Opening -> "Abrindo a IA. Na primeira vez demora um pouco."
     is ChatPhase.Reading -> "Lendo sua mensagem"
     ChatPhase.Thinking -> "Pensando"
     ChatPhase.Writing -> "Escrevendo"
@@ -262,10 +262,12 @@ private fun Reply(m: ChatMessage, streaming: Boolean, phase: State<ChatPhase>, o
         if (answer.isNotEmpty()) SelectionContainer { MarkdownText(answer, Modifier.fillMaxWidth().padding(horizontal = Dim.xs)) }
         // While only the reasoning shows, its own title already says "Pensando".
         if (streaming && !(thinking.isNotEmpty() && answer.isEmpty())) {
-            Text(
-                phase.value.label(), Modifier.padding(start = Dim.xs, top = Dim.xs).semantics { liveRegion = LiveRegionMode.Polite },
-                style = Type.caption, color = p.label2,
-            )
+            Row(Modifier.padding(start = Dim.xs, top = Dim.xs)) {
+                Text(phase.value.label(), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = Type.footnote, color = p.label2)
+                // Outside the live region: a screen reader must not repeat every step of the count.
+                val read = (phase.value as? ChatPhase.Reading)?.percent ?: 0
+                if (read > 0) Text(" · $read%", style = Type.footnote, color = p.label2)
+            }
         }
     }
 }
@@ -275,7 +277,9 @@ private fun Reply(m: ChatMessage, streaming: Boolean, phase: State<ChatPhase>, o
 private fun ThinkingBlock(text: String, working: Boolean) {
     val p = LocalPalette.current
     Box(Modifier.fillMaxWidth().padding(bottom = Dim.s).clip(RoundedCornerShape(Dim.radiusS)).background(p.fill)) {
-        Expandable(if (working) "Pensando" else "Como a IA pensou") {
+        // The growing count shows that it is working, not stuck.
+        val soFar = if (working) "${text.count { it == ' ' } + 1} palavras até agora" else null
+        Expandable(if (working) "Pensando" else "Como a IA pensou", subtitle = soFar) {
             Text(text, Modifier.padding(start = Dim.l, end = Dim.l, bottom = Dim.m), style = Type.footnote, color = p.label2)
         }
     }
