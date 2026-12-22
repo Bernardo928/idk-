@@ -151,18 +151,7 @@ internal fun ModelsBody(
         }
     }
 
-    vm.confirm.value?.let { pending ->
-        AppAlert(
-            title = "Usar dados móveis?",
-            message = "${pending.spec.name} tem ${Fmt.gb(pending.quant.sizeBytes)}. Baixar agora, sem Wi-Fi, pode gastar " +
-                "o pacote de dados do seu plano. Se esperar, o download começa quando o celular entrar no Wi-Fi.",
-            actions = listOf(
-                AlertAction("Usar dados móveis") { vm.resolve(useMobileData = true) },
-                AlertAction("Esperar o Wi-Fi", bold = true) { vm.resolve(useMobileData = false) },
-            ),
-            onDismiss = { vm.confirm.value = null },
-        )
-    }
+    AskMobileData(vm)
 
     toDelete?.let { m ->
         AppAlert(
@@ -178,16 +167,32 @@ internal fun ModelsBody(
     }
 }
 
+/** The question before a download that would use the phone plan, with Economia de dados on. */
+@Composable
+internal fun AskMobileData(vm: ModelsViewModel) {
+    val pending = vm.confirm.value ?: return
+    AppAlert(
+        title = "Usar dados móveis?",
+        message = "${pending.spec.name} tem ${Fmt.gb(pending.quant.sizeBytes)}. Baixar agora, sem Wi-Fi, pode gastar " +
+            "o pacote de dados do seu plano. Se esperar, o download começa quando o celular entrar no Wi-Fi.",
+        actions = listOf(
+            AlertAction("Usar dados móveis") { vm.resolve(useMobileData = true) },
+            AlertAction("Esperar o Wi-Fi", bold = true) { vm.resolve(useMobileData = false) },
+        ),
+        onDismiss = { vm.confirm.value = null },
+    )
+}
+
 internal fun QuantFile.friendly() = quant?.friendly ?: type
 
 /** Says in words that [spec] does not fit and what does: another version, or the other AI. */
 private fun fitAdvice(vm: ModelsViewModel, spec: ModelSpec, all: List<ModelSpec>): String {
     vm.best(spec)?.takeIf { vm.fits(spec, it) }?.let {
-        return "Esta versão é pesada demais para a memória deste celular. A versão ${it.friendly()} cabe."
+        return "Esta versão é pesada demais para este celular. A versão ${it.friendly()} funciona."
     }
     val other = all.firstOrNull { o -> o.id != spec.id && vm.best(o)?.let { vm.fits(o, it) } == true }
-    return if (other != null) "Nenhuma versão desta IA cabe na memória deste celular. A ${other.name} cabe."
-    else "Esta IA é pesada demais para a memória deste celular."
+    return if (other != null) "Nenhuma versão desta IA funciona neste celular. A ${other.name} funciona."
+    else "Esta IA é pesada demais para este celular."
 }
 
 @Composable
@@ -237,12 +242,12 @@ private fun ModelCard(
             }
             if (!installedSame) {
                 RowSeparator(inset = false)
-                InfoRow("Tamanho do download") { Text(Fmt.gb(pick.sizeBytes), style = Type.body, color = p.label2) }
+                InfoRow("Tamanho") { Text(Fmt.gb(pick.sizeBytes), style = Type.body, color = p.label2) }
                 RowSeparator(inset = false)
                 Column(Modifier.fillMaxWidth().padding(horizontal = Dim.l, vertical = Dim.m)) {
                     StatusLine(
                         if (fits) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-                        if (fits) "Cabe neste celular" else "Não cabe na memória deste celular",
+                        if (fits) "Funciona neste celular" else "Pesada demais para este celular",
                     )
                     if (!fits && advice != null) Text(advice, style = Type.footnote, color = p.label2, modifier = Modifier.padding(top = Dim.xs))
                 }
@@ -320,7 +325,7 @@ private fun Progress(name: String, s: DownloadState.Running, onCancel: () -> Uni
         (if (s.bytesPerSec > 0) "${Fmt.speed(s.bytesPerSec)} · " else "") + "${Fmt.gb(s.done)} de ${Fmt.gb(s.total)}",
         style = Type.footnote, color = p.label2,
     )
-    Text("Pode sair do app: avisamos quando terminar", style = Type.footnote, color = p.label2, modifier = Modifier.padding(top = Dim.xs))
+    Text("Pode sair do app: o download continua sozinho.", style = Type.footnote, color = p.label2, modifier = Modifier.padding(top = Dim.xs))
     Spacer(Modifier.height(Dim.m))
     TintedButton("Cancelar", onCancel, Modifier.fillMaxWidth())
 }
@@ -368,7 +373,7 @@ private fun VersionRow(q: QuantFile, isBest: Boolean, isInstalled: Boolean, fits
             }
             val note = if (advanced && fits) q.quant?.note?.let { " · $it" }.orEmpty() else ""
             Text(
-                Fmt.gb(q.sizeBytes) + (if (fits) note else " · Não cabe na memória deste celular") + if (isInstalled) " · Instalada" else "",
+                Fmt.gb(q.sizeBytes) + (if (fits) note else " · Pesada demais para este celular") + if (isInstalled) " · Instalada" else "",
                 style = Type.footnote, color = p.label2,
             )
         }

@@ -229,7 +229,7 @@ private fun BackToChat(tab: Tab, sheets: SheetHost, toChat: () -> Unit) {
 
 /**
  * The card for an unexpected closing: what happened, what the app already did, what the person can do.
- * It sits above the chat, keeps to 45% of the height (it scrolls past that) and goes away with "Dispensar".
+ * It sits above the chat, keeps to 45% of the height (it scrolls past that) and goes away with "Fechar".
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -252,7 +252,7 @@ internal fun CrashCard(message: String, report: String, onDismiss: () -> Unit) {
                             }
                         }
                     }, Modifier.anchor(anchor))
-                    LinkButton("Dispensar", onDismiss)
+                    LinkButton("Fechar", onDismiss)
                 }
             }
         }

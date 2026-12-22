@@ -16,7 +16,7 @@ enum class QuantType(val label: String, val bitsPerWeight: Double, val note: Str
 
     /** The name a person sees: size and speed trade-offs in plain words. */
     val friendly: String get() = when (this) {
-        Q2_K, UD_Q2_K_XL -> "Menor"
+        Q2_K, UD_Q2_K_XL -> "Mínima"
         Q3_K_M -> "Pequena"
         Q4_0 -> "Rápida"
         Q4_K_M -> "Equilibrada"

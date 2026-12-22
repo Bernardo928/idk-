@@ -45,13 +45,13 @@ class CloudClient(private val store: CloudStore) {
             } catch (e: AnthropicServiceException) {
                 throw CloudException(httpMessage(e.statusCode(), p))
             } catch (e: AnthropicIoException) {
-                throw CloudException(netMessage(e))
+                throw CloudException(netMessage(e, p))
             }
         } else {
             val body = http(p, "GET", "/models", null).use { it.readText() }
             Json.parseToJsonElement(body).jsonObject["data"]?.jsonArray.orEmpty()
                 .mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
-                .sorted()
+                .sorted().let(::chatModels)
         }
     }
 
@@ -114,7 +114,7 @@ class CloudClient(private val store: CloudStore) {
             } catch (e: AnthropicServiceException) {
                 channel.close(CloudException(httpMessage(e.statusCode(), Provider.CLAUDE)))
             } catch (e: Exception) {
-                channel.close(if (e is CloudException) e else CloudException(netMessage(e)))
+                channel.close(if (e is CloudException) e else CloudException(netMessage(e, Provider.CLAUDE)))
             }
         }
         awaitClose { job.cancel() }
@@ -181,9 +181,9 @@ class CloudClient(private val store: CloudStore) {
                 if (body != null) { doOutput = true; outputStream.use { it.write(body.toByteArray()) } }
             }
         } catch (e: IOException) {
-            throw CloudException(netMessage(e))
+            throw CloudException(netMessage(e, p))
         }
-        val code = try { conn.responseCode } catch (e: IOException) { throw CloudException(netMessage(e)) }
+        val code = try { conn.responseCode } catch (e: IOException) { throw CloudException(netMessage(e, p)) }
         if (code !in 200..299) {
             conn.errorStream?.close()
             conn.disconnect()
@@ -198,13 +198,15 @@ class CloudClient(private val store: CloudStore) {
         404 -> "${p.label}: esta IA não foi encontrada. Escolha outra na aba IAs."
         429 -> "${p.label}: limite de uso atingido. Tente de novo em instantes."
         in 500..599 -> "${p.label} está instável agora. Tente de novo daqui a pouco."
-        else -> "${p.label} recusou o pedido (código $code). Tente de novo."
+        else -> "${p.label} não aceitou o pedido. Tente de novo, ou escolha outra IA na aba IAs."
     }
 
-    private fun netMessage(e: Exception) = when (if (e is AnthropicIoException) e.cause ?: e else e) {
+    private fun netMessage(e: Exception, p: Provider) = when (if (e is AnthropicIoException) e.cause ?: e else e) {
         is java.net.UnknownHostException -> "Sem internet. Confira a conexão, e o endereço se você digitou um."
-        is java.net.ConnectException -> "Não foi possível conectar. Se for o Ollama no PC, confira o IP e se o PC está na mesma rede."
-        is java.net.SocketTimeoutException -> "O serviço demorou demais para responder."
+        is java.net.ConnectException ->
+            if (p == Provider.OLLAMA) "Não foi possível conectar. Confira o endereço e se o PC está ligado e na mesma rede."
+            else "Não foi possível conectar. Confira a internet e tente de novo."
+        is java.net.SocketTimeoutException -> "O serviço demorou demais para responder. Tente de novo."
         else -> "A conexão falhou no meio do caminho. Tente de novo."
     }
 }

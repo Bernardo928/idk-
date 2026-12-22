@@ -44,7 +44,7 @@ class DownloadStateTest {
     }
 
     @Test fun waitTexts() {
-        assertEquals("Esperando o Wi-Fi", WaitReason.WIFI.text())
+        assertEquals("Esperando o Wi-Fi. Começa sozinho quando o celular conectar.", WaitReason.WIFI.text())
         assertEquals("Sem internet. Continua sozinho quando voltar.", WaitReason.INTERNET.text())
         assertEquals(4, WaitReason.entries.map { it.text() }.toSet().size)
     }
@@ -131,8 +131,8 @@ class DownloadStateTest {
     }
 
     @Test fun noSpaceMessageNamesWhatIsMissing() {
-        assertEquals("Faltam 1,8 GB livres no celular. Apague algo e tente de novo.", noSpaceMessage(1_750_000_000))
-        assertEquals("Faltam 340 MB livres no celular. Apague algo e tente de novo.", noSpaceMessage(339_100_000))
+        assertEquals("Faltam 1,8 GB livres no celular. Apague fotos, vídeos ou apps e tente de novo.", noSpaceMessage(1_750_000_000))
+        assertEquals("Faltam 340 MB livres no celular. Apague fotos, vídeos ou apps e tente de novo.", noSpaceMessage(339_100_000))
         assertTrue(noSpaceMessage(0).startsWith("Não há espaço"))
     }
 
@@ -160,7 +160,7 @@ class DownloadStateTest {
 
     @Test fun friendlyNamesOfEveryVersion() {
         assertEquals(
-            listOf("Menor", "Menor", "Pequena", "Rápida", "Equilibrada", "Caprichada", "Quase original", "Original"),
+            listOf("Mínima", "Mínima", "Pequena", "Rápida", "Equilibrada", "Caprichada", "Quase original", "Original"),
             QuantType.entries.map { it.friendly },
         )
     }

@@ -228,7 +228,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
 
     private fun ensureChannels(nm: NotificationManager) {
         if (Build.VERSION.SDK_INT < 26) return
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) })
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Baixando IAs", NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) })
         nm.createNotificationChannel(NotificationChannel(CHANNEL_READY, "IA pronta", NotificationManager.IMPORTANCE_DEFAULT))
     }
 

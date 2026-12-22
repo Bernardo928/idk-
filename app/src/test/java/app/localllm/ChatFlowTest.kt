@@ -295,7 +295,7 @@ class ChatFlowTest {
         fake.say("agora foi")
         compose.onNodeWithText("Refazer").performClick()
         await("redo") { !vm.generating.value && vm.messages.lastOrNull()?.text?.value == "agora foi" }
-        assertEquals(0, compose.onAllNodesWithText("Não deu certo").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Não consegui responder").fetchSemanticsNodes().size)
     }
 
     // --- only the reply that is being written reads the changing text ---

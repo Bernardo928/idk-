@@ -210,7 +210,7 @@ private fun FileList(vm: ModelsViewModel, m: HubModel, files: List<HubFile>) {
                         is DownloadState.Running -> progressText((s.fraction * 100).toInt(), s.secondsLeft)
                         is DownloadState.Waiting -> s.reason.text()
                         is DownloadState.Failed -> s.message
-                        else -> "${Fmt.gb(f.sizeBytes)} · " + if (fits) (f.quant?.note ?: "GGUF") else "Não cabe na memória deste celular"
+                        else -> "${Fmt.gb(f.sizeBytes)} · " + if (fits) (f.quant?.note ?: "GGUF") else "Pesada demais para este celular"
                     },
                     style = Type.footnote, color = p.label2,
                 )

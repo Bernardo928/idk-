@@ -36,6 +36,8 @@ internal fun ModelPicker(vm: ChatViewModel, close: () -> Unit, openModels: () ->
     val clouds by vm.cloudTargets.collectAsStateWithLifecycle()
     val active by vm.activeModel.collectAsStateWithLifecycle()
     val cloud by vm.activeCloud.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val advanced = settings?.advanced == true
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = Dim.m)) {
         SheetHeader("Escolher IA", close)
         if (installed.isNotEmpty()) PickerHeader("No celular")
@@ -49,7 +51,7 @@ internal fun ModelPicker(vm: ChatViewModel, close: () -> Unit, openModels: () ->
         if (clouds.isNotEmpty()) PickerHeader("Na nuvem")
         clouds.forEach { t ->
             PickerRow(
-                t.model, "${t.provider.label}. As mensagens saem do celular.",
+                t.provider.label, (if (advanced) "${t.model}. " else "") + "As mensagens saem do celular.",
                 Icons.Rounded.Cloud, cloud?.key == t.key,
             ) { vm.selectModel(t.key); close() }
         }

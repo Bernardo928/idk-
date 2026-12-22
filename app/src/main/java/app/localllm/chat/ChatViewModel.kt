@@ -339,7 +339,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun friendly(e: Exception) = when {
         (e is EngineException || e is CloudException) && !e.message.isNullOrBlank() -> e.message!!
-        else -> "Algo deu errado. Toque em Refazer."
+        else -> "A IA parou por um problema no app. Toque em Refazer. Se repetir, feche o app e abra de novo."
     }
 
     private fun persist() {

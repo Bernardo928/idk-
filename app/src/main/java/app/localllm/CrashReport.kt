@@ -156,13 +156,13 @@ object CrashReport {
                 "A memória do celular acabou enquanto a IA respondia. Liguei o Modo leve, que usa menos memória. " +
                     "Você pode desligar em Ajustes."
             fix == Fix.SAFE_CPU ->
-                "A IA parou de funcionar de repente. Liguei o modo seguro, que usa só recursos básicos do celular " +
-                    "e pode deixar as respostas mais lentas."
+                "A IA parou de funcionar de repente. Liguei o Modo seguro, que pode deixar as respostas mais lentas. " +
+                    "Para desligar, ative o Modo avançado em Ajustes."
             memory ->
                 "O Android fechou o app porque a memória do celular acabou. Feche outros apps antes de abrir a IA. " +
                     "Se acontecer de novo, escolha uma IA menor na aba IAs."
             native ->
-                "A IA parou de funcionar de novo, mesmo no modo seguro. Escolha outra IA na aba IAs. " +
+                "A IA parou de funcionar de novo, mesmo no Modo seguro. Escolha outra IA na aba IAs. " +
                     "Se continuar, copie o relatório e envie para quem cuida do app."
             else ->
                 "O app fechou sem avisar e o motivo não ficou claro. Feche outros apps e tente de novo. " +
@@ -170,7 +170,7 @@ object CrashReport {
         }
         val did = when (fix) {
             Fix.LITE_MODE -> "\n\nAção do app: ligou o Modo leve."
-            Fix.SAFE_CPU -> "\n\nAção do app: ligou o modo CPU seguro (instruções básicas de ARM)."
+            Fix.SAFE_CPU -> "\n\nAção do app: ligou o Modo seguro (instruções básicas de ARM)."
             Fix.NONE -> ""
         }
         return Notice(message, fix, report + did)

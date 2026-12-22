@@ -66,7 +66,7 @@ internal fun CloudSection(vm: ModelsViewModel, advanced: Boolean, openChat: () -
             Box(Modifier.anchor(anchor)) {
                 SettingRow(
                     title = prov.label,
-                    subtitle = if (on) "Conectada · ${cfg!!.model}" else if (prov == Provider.OLLAMA) "Servidor no seu PC, pela rede local" else "Toque para conectar",
+                    subtitle = if (on) (if (advanced) "Conectada · ${cfg!!.model}" else "Conectada") else if (prov == Provider.OLLAMA) "Servidor no seu PC, pela rede local" else "Toque para conectar",
                     icon = if (prov == Provider.OLLAMA) Icons.Rounded.Computer else Icons.Rounded.Cloud,
                     iconTint = if (on) p.label else p.label2,
                     onClick = { sheets.open(anchor.rect) { close -> CloudSheet(vm, prov, close, openChat) } },
@@ -84,7 +84,7 @@ private fun keyProblem(raw: String): Pair<String, String> = when {
     "Sem internet" in raw -> "Sem internet" to "Confira a conexão do celular e tente de novo."
     "instável" in raw -> "O serviço está instável" to "Tente de novo daqui a pouco."
     "Cole a chave" in raw -> "Falta a chave" to "Cole a chave no campo acima e toque em Conectar."
-    else -> "Não foi possível conectar" to raw.replace(Regex("""\s*\(erro \d+\)"""), "").replace(Regex("""erro \d+"""), "um erro")
+    else -> "Não foi possível conectar" to raw
 }
 
 /** Connect a cloud service: the key (or the address, for a server of your own), then pick the AI that answers. */
@@ -200,7 +200,7 @@ fun CloudSheet(
                 val n = cfg?.models?.size ?: 0
                 Notice(
                     Icons.Rounded.CheckCircle, "Chave aceita",
-                    if (n > 0) "Tudo certo. Encontramos $n IAs. Escolha uma abaixo." else "Tudo certo.",
+                    if (!advanced) "Tudo certo. Já pode conversar." else if (n > 0) "Tudo certo. Encontramos $n IAs. Escolha uma abaixo." else "Tudo certo.",
                 )
             } else if (connected && provider.needsKey) {
                 Text("Conectada. A chave está guardada neste celular.", style = Type.footnote, color = p.label2)
@@ -208,22 +208,34 @@ fun CloudSheet(
         }
 
         if (connected && cfg != null && cfg.models.isNotEmpty()) {
-            Text(
-                if (advanced) "Modelo" else "Escolha a IA que vai responder",
-                style = Type.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.label3,
-                modifier = pad.padding(top = Dim.l, bottom = Dim.xs).semantics { heading() },
-            )
-            cfg.models.take(60).forEach { id ->
-                val on = id == cfg.model
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = Dim.touch)
-                        .selectable(on, role = Role.RadioButton) { vm.chooseCloud(provider, id); close(); openChat() }
-                        .padding(horizontal = Dim.xl, vertical = Dim.s),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(id, style = Type.body, color = p.label, modifier = Modifier.weight(1f))
-                    if (on) Icon(Icons.Rounded.Check, "Em uso", tint = p.label)
+            val names: @Composable () -> Unit = {
+                // The one in use comes first: some services list hundreds.
+                (listOfNotNull(cfg.model) + cfg.models).distinct().take(60).forEach { id ->
+                    val on = id == cfg.model
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = Dim.touch)
+                            .selectable(on, role = Role.RadioButton) { vm.chooseCloud(provider, id); close(); openChat() }
+                            .padding(horizontal = Dim.xl, vertical = Dim.s),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(id, style = Type.body, color = p.label, modifier = Modifier.weight(1f))
+                        if (on) Icon(Icons.Rounded.Check, "Em uso", tint = p.label)
+                    }
                 }
+            }
+            if (advanced) {
+                Text(
+                    "Modelo", style = Type.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.label3,
+                    modifier = pad.padding(top = Dim.l, bottom = Dim.xs).semantics { heading() },
+                )
+                names()
+            } else {
+                // The names mean nothing to most people: one is already picked, the rest wait behind a tap.
+                FilledButton(
+                    "Conversar", { cfg.model?.let { vm.chooseCloud(provider, it) }; close(); openChat() },
+                    Modifier.padding(horizontal = Dim.l).fillMaxWidth(),
+                )
+                Expandable("Escolher outra IA", subtitle = "Uma já foi escolhida para você.") { names() }
             }
             if (provider == Provider.CLAUDE) Text(
                 "Se a IA escolhida recusar uma mensagem, o Claude tenta outra sozinho.",

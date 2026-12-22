@@ -37,7 +37,7 @@ class LlamaCppEngine(nativeLibDir: String, safeCpu: Boolean = false) : LlmEngine
                 when (rc) {
                     1 -> "Não consegui abrir esta IA. O arquivo pode ter vindo com defeito: apague e baixe de novo."
                     2 -> "Faltou memória para abrir esta IA. Feche outros apps ou ligue o Modo leve em Ajustes."
-                    else -> "Não consegui abrir esta IA (código $rc). Feche o app e tente de novo."
+                    else -> "Não consegui abrir esta IA. Feche o app e abra de novo. Se repetir, apague a IA e baixe outra vez."
                 }
             )
         }
@@ -49,7 +49,7 @@ class LlamaCppEngine(nativeLibDir: String, safeCpu: Boolean = false) : LlmEngine
         launch(thread) {
             // Closing with the error, instead of throwing it, still delivers the text already sent.
             fun fail(message: String) { channel.close(EngineException(message)) }
-            if (!loaded) return@launch fail("Nenhuma IA aberta.")
+            if (!loaded) return@launch fail("A IA ainda não abriu. Toque em Refazer.")
             send(GenEvent.Reading(0))
             CrashReport.phase = "lendo a conversa (${req.messages.sumOf { it.content.length }} caracteres)"
             try {

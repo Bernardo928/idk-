@@ -19,7 +19,7 @@ import kotlin.math.min
 enum class WaitReason { WIFI, INTERNET, STARTING, RETRY }
 
 fun WaitReason.text(): String = when (this) {
-    WaitReason.WIFI -> "Esperando o Wi-Fi"
+    WaitReason.WIFI -> "Esperando o Wi-Fi. Começa sozinho quando o celular conectar."
     WaitReason.INTERNET -> "Sem internet. Continua sozinho quando voltar."
     WaitReason.STARTING -> "Preparando para baixar"
     WaitReason.RETRY -> "Deu um problema. Vamos tentar de novo em instantes."
@@ -108,8 +108,8 @@ fun spaceMissing(sizeBytes: Long, alreadyBytes: Long, freeBytes: Long): Long =
     max(0L, sizeBytes - alreadyBytes.coerceIn(0, max(sizeBytes, 0)) + SPACE_MARGIN - freeBytes)
 
 fun noSpaceMessage(missing: Long) =
-    if (missing > 0) "Faltam ${formatSizeUp(missing)} livres no celular. Apague algo e tente de novo."
-    else "Não há espaço livre suficiente no celular. Apague algo e tente de novo."
+    if (missing > 0) "Faltam ${formatSizeUp(missing)} livres no celular. Apague fotos, vídeos ou apps e tente de novo."
+    else "Não há espaço livre suficiente no celular. Apague fotos, vídeos ou apps e tente de novo."
 
 /** Size of piece [i] of a file of [total] bytes cut in pieces of [chunk] bytes. */
 fun chunkLen(i: Int, total: Long, chunk: Long): Long = min(chunk, total - i * chunk)
@@ -124,10 +124,10 @@ enum class DownloadError { NO_SPACE, GONE, CORRUPT, NO_INTERNET, SERVER, SAVE }
 fun DownloadError.text(missing: Long = 0): String = when (this) {
     DownloadError.NO_SPACE -> noSpaceMessage(missing)
     DownloadError.GONE -> "Este arquivo saiu do ar. Tente outra versão ou volte mais tarde."
-    DownloadError.CORRUPT -> "O arquivo veio com defeito. Toque em baixar para tentar de novo."
-    DownloadError.NO_INTERNET -> "Sem internet. Confira a conexão e toque em baixar de novo. O que já foi baixado fica guardado."
-    DownloadError.SERVER -> "O site não respondeu direito. Tente de novo daqui a pouco."
-    DownloadError.SAVE -> "Não foi possível terminar a instalação. O que você já tinha continua funcionando. Toque em baixar para tentar de novo."
+    DownloadError.CORRUPT -> "O arquivo veio com defeito. Toque em Tentar de novo."
+    DownloadError.NO_INTERNET -> "Sem internet. Confira a conexão e toque em Tentar de novo. O que já foi baixado fica guardado."
+    DownloadError.SERVER -> "O lugar de onde a IA é baixada não respondeu. Tente de novo daqui a pouco."
+    DownloadError.SAVE -> "Não foi possível terminar a instalação. O que você já tinha continua funcionando. Toque em Tentar de novo."
 }
 
 /** Raised to end a download without retrying. */

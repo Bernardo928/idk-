@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import app.localllm.LocalLlmApp
 import app.localllm.cloud.CloudStore
 import app.localllm.cloud.CloudTarget
+import app.localllm.cloud.defaultModel
 import app.localllm.cloud.Provider
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -110,7 +111,7 @@ class ModelsViewModel(app: Application) : AndroidViewModel(app) {
         a.cloud.save(p, old.copy(baseUrl = url ?: old.baseUrl))
         return try {
             val models = a.cloudClient.listModels(p)
-            val pick = old.model?.takeIf { it in models } ?: defaultCloudModel(p, models)
+            val pick = old.model?.takeIf { it in models } ?: defaultModel(p, models)
             a.cloud.save(p, a.cloud.config(p).copy(models = models, model = pick))
             null
         } catch (e: Exception) {
@@ -119,11 +120,6 @@ class ModelsViewModel(app: Application) : AndroidViewModel(app) {
             else { if (oldKey != null) a.cloud.setKey(p, oldKey); a.cloud.save(p, old) }
             e.message ?: "Não foi possível conectar. Tente de novo."
         }
-    }
-
-    private fun defaultCloudModel(p: Provider, models: List<String>): String? = when (p) {
-        Provider.CLAUDE -> "claude-opus-5-5".takeIf { it in models } ?: models.firstOrNull()
-        else -> models.firstOrNull()
     }
 
     fun chooseCloud(p: Provider, model: String) = viewModelScope.launch {

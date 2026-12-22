@@ -41,6 +41,28 @@ enum class Provider(
     }
 }
 
+/** Names in a service's list that do not chat: they make images, sound, or numbers for other programs. */
+private val NOT_CHAT = Regex("embed|whisper|tts|dall-e|image|moderation|babbage|davinci|audio|realtime|transcribe|sora|veo|guard")
+
+internal fun chatModels(ids: List<String>) = ids.filterNot { NOT_CHAT.containsMatchIn(it) }
+
+/**
+ * The AI picked when a service is first connected, for a person who does not know their names: the newest of the
+ * line that is fast and cheap to use. The versions change often, so the rule reads the number in the name.
+ */
+internal fun defaultModel(p: Provider, ids: List<String>): String? {
+    fun newest(name: String): String? = Regex(name).let { re ->
+        ids.mapNotNull { id -> re.matchEntire(id)?.let { id to it.groupValues[1].toDouble() } }.maxByOrNull { it.second }?.first
+    }
+    return when (p) {
+        Provider.CLAUDE -> "claude-opus-5-5".takeIf { it in ids }
+        Provider.OPENAI -> newest("""gpt-(\d+(?:\.\d+)?)-mini""") ?: newest("""gpt-(\d+(?:\.\d+)?)""")
+        Provider.GEMINI -> newest("""(?:models/)?gemini-(\d+(?:\.\d+)?)-flash""")
+        Provider.OPENROUTER -> "openrouter/auto".takeIf { it in ids }
+        else -> null
+    } ?: ids.firstOrNull()
+}
+
 /** What is saved per service, except the key (that one is encrypted apart). */
 @Serializable
 data class ProviderConfig(

@@ -194,7 +194,7 @@ class SettingsFlowTest {
         until { settings().maxTokens == 3072 }
         compose.onNodeWithText("Criativa").performClick()
         until { settings().temperature == 1.0f }
-        compose.onNodeWithText("Precisa").performClick()
+        compose.onNodeWithText("Exata").performClick()
         until { settings().temperature == 0.3f }
         compose.onNodeWithText("Curta").performClick()
         until { settings().maxTokens == 256 }
@@ -275,7 +275,7 @@ class SettingsFlowTest {
         show()
         reveal("Alguém lê o que escrevo?")
         compose.onNodeWithText("Alguém lê o que escrevo?").performClick()
-        reveal("nada sai do aparelho")
+        reveal("nada sai do celular")
         compose.onNodeWithText("a mensagem vai para a empresa", substring = true).assertIsDisplayed()
     }
 
@@ -306,7 +306,7 @@ class SettingsFlowTest {
         until { settings().advanced }
         reveal("Temperatura exata")
         val seen = everyText()
-        for (t in listOf("Motor", "CPU seguro", "Contexto", "Temperatura exata", "Tamanho máximo da resposta", "Núcleos do processador")) {
+        for (t in listOf("Motor", "Modo seguro", "Contexto", "Temperatura exata", "Tamanho máximo da resposta", "Núcleos do processador")) {
             assertTrue("missing $t", seen.any { it == t || it.startsWith(t) })
         }
         assertTrue(seen.any { it.contains("Vale na próxima vez que a IA abrir.") })
@@ -316,8 +316,8 @@ class SettingsFlowTest {
     @Test fun safeCpuAndCoresAreStored() {
         runBlocking { app.settings.setAdvanced(true) }
         show()
-        reveal("CPU seguro")
-        compose.onNodeWithText("CPU seguro").assertIsOff().performClick()
+        reveal("Modo seguro")
+        compose.onNodeWithText("Modo seguro").assertIsOff().performClick()
         compose.waitForIdle()
         assertTrue(CrashReport.safeCpu(app))
         CrashReport.setSafeCpu(app, false)

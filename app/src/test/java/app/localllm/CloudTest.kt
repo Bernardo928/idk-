@@ -4,6 +4,8 @@ import androidx.test.core.app.ApplicationProvider
 import app.localllm.cloud.CloudStore
 import app.localllm.cloud.Provider
 import app.localllm.cloud.ProviderConfig
+import app.localllm.cloud.chatModels
+import app.localllm.cloud.defaultModel
 import app.localllm.models.ModelsViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -34,5 +36,15 @@ class CloudTest {
         // Nothing listens on port 1: the connection is refused at once.
         assertNotNull(ModelsViewModel(app).connect(Provider.OLLAMA, "", "http://127.0.0.1:1/v1"))
         assertEquals(old, app.cloud.config(Provider.OLLAMA))
+    }
+
+    @Test fun aNewConnectionStartsWithAnAiThatChats() {
+        // Sorted as the services list them: the first name of OpenAI does not chat.
+        val openai = listOf("babbage-002", "dall-e-3", "gpt-4o-mini-tts", "gpt-5", "gpt-5-mini", "gpt-5.4-mini", "gpt-5.4-mini-2026-03-17", "gpt-5.5", "whisper-1")
+        assertEquals("gpt-5.4-mini", defaultModel(Provider.OPENAI, chatModels(openai)))
+        assertEquals("gpt-5.5", defaultModel(Provider.OPENAI, listOf("gpt-5", "gpt-5.5")))
+        assertEquals("models/gemini-3.8-flash", defaultModel(Provider.GEMINI, listOf("models/aqa", "models/gemini-3.6-flash", "models/gemini-3.8-flash", "models/gemini-3.8-flash-image")))
+        assertEquals("qwen3", defaultModel(Provider.OLLAMA, chatModels(listOf("nomic-embed-text", "qwen3"))))
+        assertEquals(null, defaultModel(Provider.GROQ, emptyList()))
     }
 }

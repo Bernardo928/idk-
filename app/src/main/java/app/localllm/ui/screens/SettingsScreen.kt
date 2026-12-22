@@ -51,7 +51,7 @@ import kotlin.math.abs
 private val lengths = listOf(256, 1024, 3072)
 private val lengthNames = mapOf(256 to "Curta", 1024 to "Média", 3072 to "Longa")
 private val styles = listOf(0.3f, 0.7f, 1.0f)
-private val styleNames = mapOf(0.3f to "Precisa", 0.7f to "Equilibrada", 1.0f to "Criativa")
+private val styleNames = mapOf(0.3f to "Exata", 0.7f to "Equilibrada", 1.0f to "Criativa")
 
 /** Waits this long after the last key before saving what was typed. */
 internal const val SAVE_DELAY_MS = 700L
@@ -78,7 +78,7 @@ private fun SettingsContent(app: LocalLlmApp, chat: ChatViewModel, s: AppSetting
         item { SectionHeader("Aparência") }
         item {
             Grouped { ThemePicker(s.theme) { mode -> scope.launch { repo.setTheme(mode) } } }
-            SectionFooter("OLED usa preto puro. Em telas OLED, a bateria dura um pouco mais.")
+            SectionFooter("OLED é preto total. Em celulares com esse tipo de tela, gasta menos bateria.")
         }
 
         item { SectionHeader("Internet") }
@@ -105,7 +105,7 @@ private fun SettingsContent(app: LocalLlmApp, chat: ChatViewModel, s: AppSetting
                     )
                 }
                 RowSeparator(inset = false)
-                Option("Jeito de responder", "Precisa dá respostas mais certinhas. Criativa traz mais variações.") {
+                Option("Jeito de responder", "Exata muda pouco de uma resposta para outra. Criativa varia mais.") {
                     val current = styles.firstOrNull { abs(it - s.temperature) < 0.01f }
                     Segmented(
                         styles + listOfNotNull(s.temperature.takeIf { current == null }), current ?: s.temperature,
@@ -278,7 +278,7 @@ private fun TechnicalOptions(app: LocalLlmApp, s: AppSettings) {
         RowSeparator(inset = false)
         var safe by remember { mutableStateOf(CrashReport.safeCpu(app)) }
         SwitchRow(
-            "CPU seguro", safe, { v -> safe = v; CrashReport.setSafeCpu(app, v) },
+            "Modo seguro", safe, { v -> safe = v; CrashReport.setSafeCpu(app, v) },
             note = "Usa só as instruções básicas do processador. Ligue se o app fechar quando a IA responde. $next",
         )
         RowSeparator(inset = false)

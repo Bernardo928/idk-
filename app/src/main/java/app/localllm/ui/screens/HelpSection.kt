@@ -36,7 +36,7 @@ private class Faq(val question: String, val answer: String, val withReport: Bool
 private val faqs = listOf(
     Faq(
         "O que é uma IA?",
-        "É um programa que responde em texto ao que você escreve, como numa conversa. Neste app ela pode rodar no seu celular ou na nuvem.",
+        "É um programa que responde em texto ao que você escreve, como numa conversa. Neste app ela pode funcionar no seu celular ou na nuvem, que é o computador de uma empresa, pela internet.",
     ),
     Faq(
         "Ela pode errar?",
@@ -48,7 +48,7 @@ private val faqs = listOf(
     ),
     Faq(
         "Alguém lê o que escrevo?",
-        "Com uma IA no celular, não: nada sai do aparelho. Com uma IA da nuvem, a mensagem vai para a empresa dona dela.",
+        "Com uma IA no celular, não: nada sai do celular. Com uma IA da nuvem, a mensagem vai para a empresa dona dela.",
     ),
     Faq(
         "Por que demora?",
@@ -118,7 +118,7 @@ fun technicalReport(app: LocalLlmApp, s: AppSettings): String {
         appendLine("${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         appendLine("Memória: ${"%.1f".format(java.util.Locale.US, d.totalRamGb)} GB · núcleos: ${d.cores} (${d.bigCores} rápidos)")
         appendLine(
-            "Modo leve: ${if (s.liteMode) "ligado" else "desligado"} · CPU seguro: " +
+            "Modo leve: ${if (s.liteMode) "ligado" else "desligado"} · modo seguro: " +
                 "${if (CrashReport.safeCpu(app)) "ligado" else "desligado"} · motor: ${s.engine.label} · " +
                 "contexto: ${if (s.contextSize == 0) "auto" else s.contextSize} · núcleos usados: ${if (s.threads == 0) "auto" else s.threads}"
         )

@@ -155,7 +155,7 @@ class AppFrameTest {
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("O app fechou sozinho")).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(isDialog()).fetchSemanticsNodes().let { assertTrue("alert on open", it.isEmpty()) }
         compose.onNodeWithText("Ver detalhes").assertExists()
-        compose.onNodeWithText("Dispensar").assertExists()
+        compose.onNodeWithText("Fechar").assertExists()
         tab("Chat").assertIsSelected()
         // It already acted: memory ran out with the AI loaded, so Lite mode is on.
         assertTrue(runBlocking { app.settings.flow.first() }.liteMode)
@@ -180,7 +180,7 @@ class AppFrameTest {
         back(s)
         compose.onAllNodes(hasText("Copiado")).fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
         assertTrue(s.state != Lifecycle.State.DESTROYED)
-        compose.onNodeWithText("Dispensar").performClick()
+        compose.onNodeWithText("Fechar").performClick()
         compose.waitForIdle()
         compose.onAllNodes(hasText("O app fechou sozinho")).fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
     }

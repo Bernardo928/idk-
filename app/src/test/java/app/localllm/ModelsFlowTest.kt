@@ -147,7 +147,7 @@ class ModelsFlowTest {
         compose.onAllNodesWithText(qwen.tagline).onFirst().assertIsDisplayed()
         compose.onAllNodesWithText(qwen.name).assertCountEquals(0)
         compose.onNodeWithText("No celular").assertIsDisplayed()
-        compose.onNodeWithText("Cabe neste celular", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Funciona neste celular", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Outras versões").assertIsDisplayed()
         // Nothing technical, no search, no terminal.
         compose.onAllNodes(hasContentDescription("Buscar no Hugging Face e Ollama")).assertCountEquals(0)
@@ -180,9 +180,9 @@ class ModelsFlowTest {
         scrollTo("Original")
         compose.onNodeWithText("Original", substring = true).performClick()
         scrollTo("pesada demais")
-        compose.onAllNodesWithText("Não cabe na memória", substring = true).onFirst().assertIsDisplayed()
+        compose.onAllNodesWithText("Pesada demais para este celular", substring = true).onFirst().assertIsDisplayed()
         compose.onNodeWithText("pesada demais", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("cabe.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("funciona.", substring = true).assertIsDisplayed()
         assertNoJargon("não cabe")
     }
 
@@ -208,7 +208,7 @@ class ModelsFlowTest {
         compose.onNodeWithText("38%", substring = true).assertIsDisplayed()
         compose.onNodeWithText("faltam", substring = true).assertIsDisplayed()
         compose.onNodeWithText("8,0 MB/s", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Pode sair do app: avisamos quando terminar").assertIsDisplayed()
+        compose.onNodeWithText("Pode sair do app: o download continua sozinho.").assertIsDisplayed()
         compose.onNodeWithText("Cancelar").assertIsDisplayed()
         compose.onAllNodesWithText("Instalar?").assertCountEquals(0)
         assertNoJargon("baixando")

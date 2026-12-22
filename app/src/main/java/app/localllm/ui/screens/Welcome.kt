@@ -51,21 +51,11 @@ fun Welcome(models: ModelsViewModel, openModels: () -> Unit) {
         onCancel = { models.cancel(spec.id) },
         onOther = openModels,
     )
-    models.confirm.value?.let { pending ->
-        AppAlert(
-            title = "Baixar com dados móveis?",
-            message = "A IA tem ${Fmt.gb(pending.quant.sizeBytes)} e a economia de dados está ligada. Baixar agora gasta dados do seu plano.",
-            actions = listOf(
-                AlertAction("Usar dados") { models.resolve(useMobileData = true) },
-                AlertAction("Esperar Wi-Fi", bold = true) { models.resolve(useMobileData = false) },
-            ),
-            onDismiss = { models.confirm.value = null },
-        )
-    }
+    AskMobileData(models)
 }
 
 /**
- * Asks to show notifications (Android 13+), for "avisamos quando terminar" to be true. Call it after starting the
+ * Asks to show notifications (Android 13+), so a finished download can say so. Call it after starting the
  * download, which goes on whatever the answer. Does nothing when already allowed.
  */
 @Composable
@@ -105,6 +95,7 @@ internal fun WelcomeContent(
         )
         Spacer(Modifier.height(Dim.xl))
         Column(Modifier.fillMaxWidth().glass(p).padding(Dim.l)) {
+            Text("IA indicada para este celular", style = Type.footnote, color = p.label2)
             Text(name, style = Type.headline, color = p.label)
             if (plain.isNotBlank()) Text(plain, style = Type.subhead, color = p.label2)
         }
@@ -185,7 +176,7 @@ private fun Waiting(reason: WaitReason, onCancel: () -> Unit) {
 @Composable
 private fun KeepGoing() {
     Text(
-        "Pode sair do app: avisamos quando terminar.",
+        "Pode sair do app: o download continua sozinho.",
         style = Type.footnote, color = LocalPalette.current.label2, textAlign = TextAlign.Center,
     )
 }

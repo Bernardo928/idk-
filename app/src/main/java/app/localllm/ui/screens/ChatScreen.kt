@@ -331,7 +331,7 @@ private fun ActionButton(icon: ImageVector, label: String, live: Boolean = false
 private fun ChatFooter(vm: ChatViewModel) {
     val err = vm.error.value ?: return
     Notice(
-        Icons.Rounded.ErrorOutline, "Não deu certo", err,
+        Icons.Rounded.ErrorOutline, "Não consegui responder", err,
         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     ) { TintedButton("Refazer", vm::retry, Modifier.padding(top = Dim.s)) }
 }
