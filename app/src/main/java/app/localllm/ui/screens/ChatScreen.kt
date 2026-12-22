@@ -34,6 +34,7 @@ import app.localllm.chat.ChatViewModel
 import app.localllm.chat.Thinking
 import app.localllm.engine.EngineState
 import app.localllm.LocalBottomBar
+import app.localllm.models.ModelsViewModel
 import app.localllm.ui.components.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
@@ -46,7 +47,7 @@ import app.localllm.ui.theme.LocalPalette
 import app.localllm.ui.theme.Type
 
 @Composable
-fun ChatScreen(vm: ChatViewModel, openModels: () -> Unit) {
+fun ChatScreen(vm: ChatViewModel, models: ModelsViewModel, openModels: () -> Unit) {
     val p = LocalPalette.current
     val active by vm.activeModel.collectAsStateWithLifecycle()
     val cloud by vm.activeCloud.collectAsStateWithLifecycle()

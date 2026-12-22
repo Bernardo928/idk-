@@ -159,7 +159,7 @@ private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewMo
                 Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                     CompositionLocalProvider(LocalBottomBar provides dock, LocalBackdrop provides null) {
                         TabSwitch(tab) { shown -> when (shown) {
-                            Tab.CHAT -> ChatScreen(chatVm, openModels = { tab = Tab.MODELS })
+                            Tab.CHAT -> ChatScreen(chatVm, modelsVm, openModels = { tab = Tab.MODELS })
                             Tab.MODELS -> ModelsScreen(
                                 modelsVm,
                                 openTerminal = { id -> terminalModel = id; tab = Tab.TERMINAL },
@@ -168,7 +168,7 @@ private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewMo
                             Tab.BENCH -> BenchScreen(benchVm, openModels = { tab = Tab.MODELS })
                             // The terminal is a fixed layout: it stops above the bar.
                             Tab.TERMINAL -> Box(Modifier.padding(bottom = dock)) { TerminalScreen(app, terminalModel) }
-                            Tab.SETTINGS -> SettingsScreen(app)
+                            Tab.SETTINGS -> SettingsScreen(app, chatVm)
                         } }
                     }
                 }
