@@ -100,7 +100,7 @@ fun Modifier.glass(p: Palette, shape: Shape = Dim.cellShape): Modifier =
         .background(p.cell, shape)
         .border(1.dp, Brush.verticalGradient(listOf(p.borderTop, p.borderSide, p.borderBottom)), shape)
 
-/** Blue rounded pill with "Melhor": marks the recommended quantization. */
+/** Blue rounded pill with "Melhor": marks the recommended version. */
 @Composable
 fun BestBadge(modifier: Modifier = Modifier) {
     val p = LocalPalette.current
@@ -115,7 +115,7 @@ fun BestBadge(modifier: Modifier = Modifier) {
             .clip(CircleShape)
             .background(p.best)
             .padding(horizontal = 9.dp, vertical = 3.dp)
-            .semantics { contentDescription = "Quantização recomendada: Melhor" },
+            .semantics { contentDescription = "Melhor para este celular" },
     )
 }
 
@@ -301,7 +301,7 @@ fun FilledButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
             .padding(horizontal = Dim.xl, vertical = Dim.m),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = Type.headline, color = if (!enabled) p.label3 else if (color != null) Contrast.readable(color) else p.onAccent)
+        Text(text, style = Type.headline, textAlign = TextAlign.Center, color = if (!enabled) p.label3 else if (color != null) Contrast.readable(color) else p.onAccent)
     }
 }
 
@@ -321,7 +321,7 @@ fun TintedButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
             .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = Dim.xl, vertical = Dim.m),
         contentAlignment = Alignment.Center,
-    ) { Text(text, style = Type.headline, color = color ?: p.label) }
+    ) { Text(text, style = Type.headline, textAlign = TextAlign.Center, color = color ?: p.label) }
 }
 
 /** Icon-only control inside glass: no background at rest (Hellius "plain"). */
@@ -405,7 +405,7 @@ fun Field(
     ) {
         if (leading != null) { Icon(leading, null, tint = p.label2, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(Dim.s)) }
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) Text(placeholder, style = Type.body, color = p.label3, maxLines = 1)
+            if (value.isEmpty()) Text(placeholder, style = Type.body, color = p.label3, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             androidx.compose.foundation.text.BasicTextField(
                 value = value, onValueChange = onChange, singleLine = true,
                 textStyle = Type.body.copy(color = p.label),

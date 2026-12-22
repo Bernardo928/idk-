@@ -139,7 +139,8 @@ class CloudStore(context: Context) {
 
         fun isLocalHost(h: String): Boolean {
             if (h == "localhost" || h.endsWith(".local") || h.endsWith(".lan")) return true
-            val p = h.split('.').mapNotNull { it.toIntOrNull() }
+            // Every part must be a number: "10.0.0.1.example.com" is a public address.
+            val p = h.split('.').map { it.toIntOrNull()?.takeIf { n -> n in 0..255 } ?: return false }
             if (p.size != 4) return false
             return p[0] == 10 || p[0] == 127 || (p[0] == 192 && p[1] == 168) ||
                 (p[0] == 172 && p[1] in 16..31) || (p[0] == 100 && p[1] in 64..127)

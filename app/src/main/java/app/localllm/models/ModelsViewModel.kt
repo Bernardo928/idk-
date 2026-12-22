@@ -103,7 +103,8 @@ class ModelsViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun connect(p: Provider, key: String, base: String?): String? {
         val url = base?.trim()?.trimEnd('/')?.ifEmpty { null }
         if (url != null && !CloudStore.isAllowedUrl(url)) return "Use https, ou http só para um PC na rede local."
-        if (p.needsKey && key.isBlank() && !a.cloud.hasKey(p)) return "Cole a chave de API."
+        if (p.needsKey && key.isBlank() && !a.cloud.hasKey(p)) return "Cole a chave primeiro."
+        val oldKey = a.cloud.key(p)
         if (key.isNotBlank()) a.cloud.setKey(p, key)
         val old = a.cloud.config(p)
         a.cloud.save(p, old.copy(baseUrl = url ?: old.baseUrl))
@@ -113,8 +114,10 @@ class ModelsViewModel(app: Application) : AndroidViewModel(app) {
             a.cloud.save(p, a.cloud.config(p).copy(models = models, model = pick))
             null
         } catch (e: Exception) {
+            // A failed try must not cost the person a connection that was working.
             if (old.models.isEmpty()) a.cloud.disconnect(p)
-            e.message ?: "Falha ao conectar"
+            else { if (oldKey != null) a.cloud.setKey(p, oldKey); a.cloud.save(p, old) }
+            e.message ?: "Não foi possível conectar. Tente de novo."
         }
     }
 

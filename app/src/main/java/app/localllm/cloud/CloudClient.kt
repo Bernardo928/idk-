@@ -2,6 +2,7 @@ package app.localllm.cloud
 
 import com.anthropic.client.AnthropicClient
 import com.anthropic.client.okhttp.AnthropicOkHttpClient
+import com.anthropic.errors.AnthropicIoException
 import com.anthropic.errors.AnthropicServiceException
 import com.anthropic.models.beta.AnthropicBeta
 import com.anthropic.models.beta.messages.BetaOutputConfig
@@ -31,7 +32,7 @@ class CloudClient(private val store: CloudStore) {
     private var claude: Pair<String, AnthropicClient>? = null
 
     private fun claudeClient(): AnthropicClient {
-        val key = store.key(Provider.CLAUDE) ?: throw CloudException("Conecte o Claude com uma chave de API.")
+        val key = store.key(Provider.CLAUDE) ?: throw CloudException("Conecte o Claude na aba IAs.")
         claude?.let { (k, c) -> if (k == key) return c }
         return AnthropicOkHttpClient.builder().apiKey(key).build().also { claude = key to it }
     }
@@ -43,6 +44,8 @@ class CloudClient(private val store: CloudStore) {
                 claudeClient().models().list().autoPager().map { it.id() }.toList()
             } catch (e: AnthropicServiceException) {
                 throw CloudException(httpMessage(e.statusCode(), p))
+            } catch (e: AnthropicIoException) {
+                throw CloudException(netMessage(e))
             }
         } else {
             val body = http(p, "GET", "/models", null).use { it.readText() }
@@ -88,6 +91,7 @@ class CloudClient(private val store: CloudStore) {
                 claudeClient().beta().messages().createStreaming(b.build()).use { resp ->
                     var inThinking = false
                     resp.stream().forEach { ev ->
+                        ensureActive() // "Parar" closes the connection, so the service stops writing (and charging)
                         ev.contentBlockDelta().ifPresent { d ->
                             d.delta().thinking().ifPresent { t ->
                                 if (!inThinking) { trySendBlocking("<think>"); inThinking = true }
@@ -189,18 +193,18 @@ class CloudClient(private val store: CloudStore) {
     }
 
     private fun httpMessage(code: Int, p: Provider) = when (code) {
-        401, 403 -> "${p.label}: chave inválida ou sem permissão."
-        402 -> "${p.label}: sem créditos na conta."
-        404 -> "${p.label}: modelo ou endereço não encontrado."
+        401, 403 -> "${p.label}: chave inválida ou sem permissão. Confira a chave na aba IAs."
+        402 -> "${p.label}: sem créditos na conta. Adicione no site da empresa."
+        404 -> "${p.label}: esta IA não foi encontrada. Escolha outra na aba IAs."
         429 -> "${p.label}: limite de uso atingido. Tente de novo em instantes."
-        in 500..599 -> "${p.label} está instável agora (erro $code)."
-        else -> "${p.label}: erro $code."
+        in 500..599 -> "${p.label} está instável agora. Tente de novo daqui a pouco."
+        else -> "${p.label} recusou o pedido (código $code). Tente de novo."
     }
 
-    private fun netMessage(e: Exception) = when (e) {
-        is java.net.UnknownHostException -> "Sem internet ou endereço errado."
+    private fun netMessage(e: Exception) = when (if (e is AnthropicIoException) e.cause ?: e else e) {
+        is java.net.UnknownHostException -> "Sem internet. Confira a conexão, e o endereço se você digitou um."
         is java.net.ConnectException -> "Não foi possível conectar. Se for o Ollama no PC, confira o IP e se o PC está na mesma rede."
         is java.net.SocketTimeoutException -> "O serviço demorou demais para responder."
-        else -> e.message ?: e.javaClass.simpleName
+        else -> "A conexão falhou no meio do caminho. Tente de novo."
     }
 }
