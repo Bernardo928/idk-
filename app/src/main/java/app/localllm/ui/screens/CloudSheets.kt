@@ -52,8 +52,8 @@ internal fun CloudSection(vm: ModelsViewModel, advanced: Boolean, openChat: () -
     val clouds by vm.cloudConfigs.collectAsStateWithLifecycle()
     Heading("Na nuvem")
     Text(
-        "Na nuvem, a IA roda nos servidores de uma empresa. Suas mensagens saem do celular, precisa de internet " +
-            "e o uso é pago à parte, direto na empresa.",
+        "Na nuvem, quem responde é o computador de uma empresa. Suas mensagens saem do celular, precisa de internet " +
+            "e o uso é pago direto à empresa.",
         style = Type.subhead, color = p.label2,
         modifier = Modifier.padding(start = Dim.xl, end = Dim.xl, bottom = Dim.s),
     )
@@ -125,7 +125,7 @@ fun CloudSheet(
             )
         } else {
             Text(
-                "Aqui a IA roda nos servidores ${provider.fromCompany}. Suas mensagens saem do celular e vão para a empresa, " +
+                "Aqui quem responde é o computador ${provider.fromCompany}. Suas mensagens saem do celular e vão para a empresa, " +
                     "então precisa de internet. O uso é pago à parte, direto na empresa, mesmo que você já assine o app dela.",
                 style = Type.subhead, color = p.label2, modifier = pad.padding(vertical = Dim.s),
             )

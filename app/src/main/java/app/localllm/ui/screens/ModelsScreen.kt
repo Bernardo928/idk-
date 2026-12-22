@@ -56,6 +56,10 @@ internal fun ModelsBody(
     val chosen = remember { mutableStateMapOf<String, String>() }
     val sheets = LocalSheets.current
     val searchAnchor = rememberAnchor()
+    val active = settings?.activeModelId
+    fun inUse(m: InstalledModel) = if (active == null) installed.firstOrNull()?.id == m.id else active == m.id
+    // The one place a download of the default AIs starts, so the notification permission can be asked here.
+    fun startInstall(spec: ModelSpec, q: QuantFile) { vm.notice.value = null; vm.install(spec, q) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dim.xxl + LocalBottomBar.current)) {
         item(key = "title") {
@@ -84,26 +88,11 @@ internal fun ModelsBody(
             }
         }
 
-        if (installed.isNotEmpty()) item(key = "installed") {
-            Heading("Instaladas")
-            Grouped {
-                val active = settings?.activeModelId
-                installed.forEachIndexed { i, m ->
-                    if (i > 0) RowSeparator(inset = false)
-                    InstalledRow(
-                        m, inUse = if (active == null) i == 0 else active == m.id, advanced = advanced,
-                        onChat = { vm.use(m.id); openChat() }, onUse = { vm.use(m.id) },
-                        onDelete = { toDelete = m }, onTerminal = { openTerminal(m.id) },
-                    )
-                }
-            }
-        }
-
-        item(key = "phone-title") { Heading("Para baixar no celular") }
+        item(key = "phone-title") { Heading("No celular") }
         item(key = "tabs") {
             Segmented(
                 options = phones.indices.toList(), selected = tab,
-                label = { phones[it].name }, onSelect = { tab = it },
+                label = { if (advanced) phones[it].name else phones[it].tagline.ifEmpty { phones[it].name } }, onSelect = { tab = it },
                 modifier = Modifier.padding(horizontal = Dim.l),
             )
         }
@@ -117,9 +106,10 @@ internal fun ModelsBody(
                 ModelCard(
                     spec, pick, isBest = pick != null && pick.file == best?.file, advanced = advanced,
                     fits = pick == null || vm.fits(spec, pick), advice = pick?.let { fitAdvice(vm, spec, phones) },
-                    installedSame = inst != null && inst.quant.file == pick?.file, installedAny = inst != null, state = state,
-                    onInstall = { q -> vm.notice.value = null; vm.install(spec, q) },
-                    onCancel = { vm.cancel(spec.id) },
+                    inst = inst, inUse = inst != null && inUse(inst), state = state,
+                    onInstall = { q -> startInstall(spec, q) }, onCancel = { vm.cancel(spec.id) },
+                    onChat = { inst?.let { vm.use(it.id) }; openChat() }, onUse = { inst?.let { vm.use(it.id) } },
+                    onDelete = { toDelete = inst }, onTerminal = { openTerminal(spec.id) },
                 )
             }
             item(key = "versions-${spec.id}") {
@@ -127,6 +117,22 @@ internal fun ModelsBody(
                     spec, best, installedFile = inst?.quant?.file, pickFile = pick?.file, advanced = advanced,
                     fits = { q -> vm.fits(spec, q) },
                 ) { chosen[spec.id] = it.file }
+            }
+        }
+
+        // Installed AIs that are not one of the two tabs (found by search or added by the terminal).
+        val others = installed.filter { m -> phones.none { it.id == m.id } }
+        if (others.isNotEmpty()) item(key = "installed") {
+            Heading("Outras instaladas")
+            Grouped {
+                others.forEachIndexed { i, m ->
+                    if (i > 0) RowSeparator(inset = false)
+                    InstalledRow(
+                        m, inUse = inUse(m), advanced = advanced,
+                        onChat = { vm.use(m.id); openChat() }, onUse = { vm.use(m.id) },
+                        onDelete = { toDelete = m }, onTerminal = { openTerminal(m.id) },
+                    )
+                }
             }
         }
 
@@ -198,13 +204,18 @@ private fun ModelCard(
     advanced: Boolean,
     fits: Boolean,
     advice: String?,
-    installedSame: Boolean,
-    installedAny: Boolean,
+    inst: InstalledModel?,
+    inUse: Boolean,
     state: Flow<DownloadState>,
     onInstall: (QuantFile) -> Unit,
     onCancel: () -> Unit,
+    onChat: () -> Unit,
+    onUse: () -> Unit,
+    onDelete: () -> Unit,
+    onTerminal: () -> Unit,
 ) {
     val p = LocalPalette.current
+    val installedSame = inst != null && inst.quant.file == pick?.file
     val st by state.collectAsStateWithLifecycle(DownloadState.Idle)
     Grouped(Modifier.padding(top = Dim.m)) {
         Column(Modifier.padding(Dim.l)) {
@@ -257,9 +268,19 @@ private fun ModelCard(
                     Spacer(Modifier.height(Dim.m))
                     FilledButton("Tentar de novo", { onInstall(pick) }, Modifier.fillMaxWidth())
                 }
-                installedSame -> StatusLine(Icons.Rounded.CheckCircle, "Instalada neste celular")
-                installedAny && pick != null ->
-                    FilledButton("Trocar para a versão ${pick.friendly()}", { onInstall(pick) }, Modifier.fillMaxWidth(), enabled = fits || advanced)
+                inst != null -> {
+                    StatusLine(
+                        Icons.Rounded.CheckCircle,
+                        "Instalada neste celular" + if (installedSame) "" else ", versão ${inst.quant.friendly()}",
+                    )
+                    if (inUse) Text("Em uso", style = Type.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label, modifier = Modifier.padding(start = 28.dp))
+                    Spacer(Modifier.height(Dim.m))
+                    InstalledActions(inUse, advanced, onChat, onUse, onDelete, onTerminal) {
+                        if (!installedSame && pick != null) TintedButton(
+                            "Trocar para a versão ${pick.friendly()}", { onInstall(pick) },
+                        )
+                    }
+                }
                 else -> FilledButton("Instalar?", { pick?.let(onInstall) }, Modifier.fillMaxWidth(), enabled = pick != null && (fits || advanced))
             }
         }
@@ -382,10 +403,22 @@ private fun InstalledRow(
             }
         }
         Spacer(Modifier.height(Dim.m))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Dim.s), verticalArrangement = Arrangement.spacedBy(Dim.s)) {
-            if (inUse) FilledButton("Conversar", onChat) else TintedButton("Usar esta", onUse)
-            TintedButton("Apagar", onDelete)
-            if (advanced) LinkButton("Abrir terminal", onTerminal, icon = Icons.Rounded.Terminal)
-        }
+        InstalledActions(inUse, advanced, onChat, onUse, onDelete, onTerminal)
+    }
+}
+
+/** What can be done with an installed AI: talk to it (or pick it), delete it, and in advanced open its terminal. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InstalledActions(
+    inUse: Boolean, advanced: Boolean,
+    onChat: () -> Unit, onUse: () -> Unit, onDelete: () -> Unit, onTerminal: () -> Unit,
+    extra: @Composable () -> Unit = {},
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Dim.s), verticalArrangement = Arrangement.spacedBy(Dim.s)) {
+        if (inUse) FilledButton("Conversar", onChat) else TintedButton("Usar esta", onUse)
+        extra()
+        TintedButton("Apagar", onDelete)
+        if (advanced) LinkButton("Abrir terminal", onTerminal, icon = Icons.Rounded.Terminal)
     }
 }

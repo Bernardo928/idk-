@@ -122,7 +122,7 @@ class ModelsFlowTest {
     private fun assertNoJargon(where: String) {
         val bad = Regex(
             "(?<![\\p{L}\\p{N}])(modelo|modelos|token|tokens|quantização|contexto|temperatura|thread|threads|gguf|prompt|" +
-                "benchmark|inferência|ram|cpu|llm)(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE,
+                "benchmark|inferência|ram|cpu|llm|servidor|servidores)(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE,
         )
         val hits = everything().filter { it != BADGE_SPOKEN }.filter { bad.containsMatchIn(it) }
         assertTrue("$where: technical words on screen: $hits", hits.isEmpty())
@@ -138,12 +138,15 @@ class ModelsFlowTest {
         showScreen()
         compose.onNodeWithText("IAs").assertIsDisplayed()
         compose.onAllNodesWithText(gemma.name).onFirst().assertIsDisplayed()
-        compose.onAllNodesWithText(qwen.name).onFirst().assertIsDisplayed()
         compose.onNodeWithText("Instalar?").assertIsDisplayed()
         compose.onAllNodesWithText("Melhor").onFirst().assertIsDisplayed()
         // The sentence about what it is for, the short comparison, the size and whether it fits.
         compose.onNodeWithText(gemma.plain, substring = true).assertIsDisplayed()
-        compose.onNodeWithText(gemma.tagline, substring = true).assertIsDisplayed()
+        // Tabs say what each AI is good at; the name sits on the card.
+        compose.onAllNodesWithText(gemma.tagline).onFirst().assertIsDisplayed()
+        compose.onAllNodesWithText(qwen.tagline).onFirst().assertIsDisplayed()
+        compose.onAllNodesWithText(qwen.name).assertCountEquals(0)
+        compose.onNodeWithText("No celular").assertIsDisplayed()
         compose.onNodeWithText("Cabe neste celular", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Outras versões").assertIsDisplayed()
         // Nothing technical, no search, no terminal.
@@ -154,9 +157,9 @@ class ModelsFlowTest {
 
     @Test fun theOtherTabShowsItsOwnSentence() {
         showScreen()
-        compose.onNodeWithText(qwen.name).performClick()
+        compose.onNodeWithText(qwen.tagline).performClick()
         compose.onNodeWithText(qwen.plain, substring = true).assertIsDisplayed()
-        compose.onNodeWithText(qwen.tagline, substring = true).assertIsDisplayed()
+        compose.onNodeWithText(qwen.name).assertIsDisplayed()
     }
 
     @Test fun otherVersionsOpenWithPlainNamesAndSizes() {
@@ -187,8 +190,9 @@ class ModelsFlowTest {
         showScreen()
         scrollTo("Na nuvem")
         compose.onNodeWithText("Na nuvem").assertIsDisplayed()
+        compose.onNodeWithText("quem responde é o computador de uma empresa", substring = true).assertIsDisplayed()
         compose.onNodeWithText("saem do celular", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("pago à parte", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("pago direto à empresa", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Claude").assertIsDisplayed()
         compose.onNodeWithText("ChatGPT").assertIsDisplayed()
         compose.onAllNodesWithText("Ollama", substring = true).assertCountEquals(0)
@@ -254,15 +258,20 @@ class ModelsFlowTest {
 
     // ---- installed ----
 
-    @Test fun installedShowsInUseConversarAndTheDeleteQuestion() {
+    @Test fun installedInUseLivesInItsOwnCardAndNowhereElse() {
         install(gemma, "Q4_K_M")
         runBlocking { app.settings.setActiveModel(gemma.id) }
         showScreen()
-        compose.onNodeWithText("Instaladas").assertIsDisplayed()
+        // One place only: no separate list, and the name appears once (the tabs use the short descriptions).
+        compose.onAllNodesWithText("Outras instaladas").assertCountEquals(0)
+        compose.onAllNodesWithText("Instaladas").assertCountEquals(0)
+        compose.onAllNodesWithText(gemma.name).assertCountEquals(1)
+        compose.onNodeWithText("Instalada neste celular").assertIsDisplayed()
+        compose.onNodeWithText("Em uso").assertIsDisplayed()
         compose.onNodeWithText("Conversar").assertIsDisplayed()
-        compose.onAllNodesWithText("Em uso", substring = true).onFirst().assertIsDisplayed()
+        compose.onAllNodesWithText("Instalar?").assertCountEquals(0)
         compose.onAllNodesWithText("Abrir terminal").assertCountEquals(0)
-        assertNoJargon("instalada")
+        assertNoJargon("instalada em uso")
         shots.save("simples_instalada")
 
         compose.onNodeWithText("Apagar").performClick()
@@ -278,16 +287,48 @@ class ModelsFlowTest {
         compose.waitUntil(5_000) { !File(app.models.dirOf(gemma.id), "model.json").exists() }
     }
 
-    @Test fun useThisSwitchesAndConversarOpensTheChat() {
+    @Test fun installedButNotInUseOffersUsarEsta() {
         install(gemma, "Q4_K_M")
         install(qwen, "Q4_K_M")
+        runBlocking { app.settings.setActiveModel(qwen.id) }
+        showScreen() // opens on the recommended AI, which is not the one in use
+        compose.onNodeWithText("Instalada neste celular").assertIsDisplayed()
+        compose.onAllNodesWithText("Em uso").assertCountEquals(0)
+        compose.onAllNodesWithText("Conversar").assertCountEquals(0)
+        assertNoJargon("instalada fora de uso")
+        shots.save("simples_instalada_fora_de_uso")
+        compose.onNodeWithText("Usar esta").performClick()
+        await { vm.settings.value?.activeModelId == gemma.id }
+        assertEquals(0, chatOpened)
+        compose.onNodeWithText("Conversar").performClick()
+        assertEquals(1, chatOpened)
+    }
+
+    @Test fun pickingAnotherVersionAddsTrocarWithoutLosingConversar() {
+        install(gemma, "Q4_K_M")
         runBlocking { app.settings.setActiveModel(gemma.id) }
         showScreen()
-        compose.onNodeWithText("Usar esta").performClick()
-        await { vm.settings.value?.activeModelId == qwen.id }
-        assertEquals(0, chatOpened)
-        compose.onAllNodesWithText("Conversar").onFirst().performClick()
-        assertEquals(1, chatOpened)
+        compose.onNodeWithText("Outras versões").performClick()
+        scrollTo("Caprichada")
+        compose.onNodeWithText("Caprichada", substring = true).performClick()
+        compose.onNodeWithText("Trocar para a versão Caprichada").assertIsDisplayed()
+        compose.onNodeWithText("Conversar").assertIsDisplayed()
+        compose.onNodeWithText("Apagar").assertIsDisplayed()
+        compose.onNodeWithText("Instalada neste celular, versão Equilibrada").assertIsDisplayed()
+        assertNoJargon("trocar de versão")
+        shots.save("simples_trocar")
+    }
+
+    @Test fun anInstalledAiOutsideTheTabsIsListedAfterThem() {
+        val other = qwen.copy(id = "outra-ia", name = "Outra IA", preinstalled = false)
+        install(other, "Q4_K_M")
+        advanced()
+        showScreen()
+        scrollTo("Outras instaladas")
+        compose.onNodeWithText("Outras instaladas").assertIsDisplayed()
+        compose.onNodeWithText("Outra IA").assertIsDisplayed()
+        compose.onNodeWithText("Abrir terminal").performClick()
+        assertEquals("outra-ia", terminalOf)
     }
 
     // ---- advanced ----
