@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -86,6 +87,7 @@ private fun BlockView(b: Block, color: Color, modifier: Modifier) {
         }
         is Block.Rule -> Box(modifier.fillMaxWidth().height(1.dp).background(p.separator))
         is Block.Code -> CodeBlock(b, color, modifier)
+        is Block.Table -> TableBlock(b, color, modifier)
     }
 }
 
@@ -138,5 +140,34 @@ private fun CodeBlock(b: Block.Code, color: Color, modifier: Modifier) {
             Modifier.horizontalScroll(rememberScrollState()).padding(start = Dim.m, end = Dim.m, bottom = Dim.m),
             style = Type.mono, color = color, softWrap = false,
         )
+    }
+}
+
+/** Columns as wide as their longest cell asks for, within limits; a wide table scrolls sideways. */
+@Composable
+private fun TableBlock(b: Block.Table, color: Color, modifier: Modifier) {
+    val p = LocalPalette.current
+    val scale = LocalDensity.current.fontScale
+    val widths = remember(b, scale) {
+        b.rows.firstOrNull().orEmpty().indices.map { col ->
+            val chars = b.rows.maxOf { row -> row[col].sumOf { it.text.length } }
+            (chars * 9 * scale).dp.coerceIn(64.dp, 200.dp * scale) + Dim.m * 2
+        }
+    }
+    Column(
+        modifier.clip(RoundedCornerShape(Dim.radiusS)).background(p.fill).horizontalScroll(rememberScrollState())
+    ) {
+        b.rows.forEachIndexed { i, row ->
+            if (i > 0) Box(Modifier.width(widths.fold(0.dp) { a, w -> a + w }).height(1.dp).background(p.separator))
+            // One row is one thing for the screen reader.
+            Row(Modifier.semantics(mergeDescendants = true) {}) {
+                row.forEachIndexed { col, runs ->
+                    Text(
+                        rememberStyled(runs, p, color), Modifier.width(widths[col]).padding(horizontal = Dim.m, vertical = Dim.s),
+                        style = if (i == 0) Type.subhead.copy(fontWeight = FontWeight.SemiBold) else Type.subhead, color = color,
+                    )
+                }
+            }
+        }
     }
 }

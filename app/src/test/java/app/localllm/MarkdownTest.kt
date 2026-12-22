@@ -144,4 +144,28 @@ class MarkdownTest {
         // Pathological single line of brackets.
         val t = System.nanoTime(); parse("[".repeat(200_000) + "](" + "x".repeat(10)); assertTrue(System.nanoTime() - t < 2_000_000_000L)
     }
+
+    private fun row(vararg cells: String) = cells.map { if (it.isEmpty()) emptyList() else listOf(Run(it)) }
+
+    @Test fun tables() {
+        assertEquals(
+            listOf(para(Run("Veja:")), Block.Table(listOf(row("Fruta", "Cor"), row("Uva", "Roxa"), row("Kiwi", ""))), para(Run("Fim."))),
+            parse("Veja:\n| Fruta | Cor |\n|:---|---:|\n| Uva | Roxa |\n| Kiwi |\nFim."),
+        )
+        assertEquals(listOf(Block.Table(listOf(listOf(listOf(Run("a|b")), listOf(Run("c|d", code = true)))))), parse("|a\\|b|`c|d`|"))
+    }
+
+    @Test fun aTableStillBeingWrittenNeverShowsBars() {
+        val full = "| Fruta | Cor |\n|---|---|\n| Uva | **Roxa** |"
+        for (n in 1..full.length) {
+            val text = parse(full.take(n)).joinToString { b ->
+                when (b) {
+                    is Block.Table -> b.rows.flatten().flatten().joinToString("") { it.text }
+                    is Block.Paragraph -> b.runs.joinToString("") { it.text }
+                    else -> ""
+                }
+            }
+            assertTrue("bar visible after $n characters: $text", '|' !in text && "--" !in text)
+        }
+    }
 }

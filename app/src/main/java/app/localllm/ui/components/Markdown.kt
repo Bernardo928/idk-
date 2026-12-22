@@ -20,6 +20,8 @@ sealed interface Block {
     /** One list entry. [number] is null for bullets; [depth] is 0 or 1. */
     @Immutable data class Item(val number: Int?, val depth: Int, val runs: List<Run>) : Block
     @Immutable data class Quote(val runs: List<Run>) : Block
+    /** Rows of cells; every row has the same number of cells and the first row is the header. */
+    @Immutable data class Table(val rows: List<List<List<Run>>>) : Block
     @Immutable data object Rule : Block
 }
 
@@ -29,7 +31,7 @@ sealed interface Block {
  *
  * Unclosed markup is already styled (an open `**` bolds the rest), and a lone marker at the very
  * end ("##", "-", "**") is hidden, so nothing jumps when the closing half arrives.
- * No HTML, no images, no tables.
+ * No HTML, no images.
  */
 object Markdown {
     private const val ESCAPABLE = "\\`*_{}[]()#+-.!>~|"
@@ -43,6 +45,11 @@ object Markdown {
 
         fun flush() {
             if (kind == NONE) return
+            if (kind == TABLE) {
+                table(pending.toString())?.let { out += it }
+                pending.setLength(0); kind = NONE
+                return
+            }
             val runs = inline(pending.toString())
             out += when (kind) {
                 QUOTE -> Block.Quote(runs)
@@ -111,6 +118,7 @@ object Markdown {
                 continue
             }
             if (isRule(t)) { flush(); out += Block.Rule; continue }
+            if (t[0] == '|') { add(TABLE, t); continue }
             if (t[0] == '>') { add(QUOTE, t.substring(1).removePrefix(" ")); continue }
 
             val marker = listMarker(t)
@@ -153,6 +161,34 @@ object Markdown {
     private const val PARA = 1
     private const val QUOTE = 2
     private const val ITEM = 3
+    private const val TABLE = 4
+
+    /** Lines that start with "|". The "|---|" line is dropped, short rows are filled. Null while there is no cell yet. */
+    private fun table(lines: String): Block.Table? {
+        val rows = lines.split('\n').map(::cells).filterNot { r -> r.all { c -> c.all { it == '-' || it == ':' } } }
+        val columns = rows.maxOfOrNull { it.size } ?: return null
+        return Block.Table(rows.map { r -> List(columns) { inline(r.getOrElse(it) { "" }) } })
+    }
+
+    /** "| a | b |" as [a, b]; an escaped bar or one inside `code` does not split. */
+    private fun cells(line: String): List<String> {
+        val out = ArrayList<String>()
+        val sb = StringBuilder()
+        var code = false
+        var i = 1
+        while (i < line.length) {
+            val c = line[i]
+            when {
+                c == '\\' && i + 1 < line.length -> { if (line[i + 1] != '|') sb.append(c); sb.append(line[++i]) }
+                c == '`' -> { code = !code; sb.append(c) }
+                c == '|' && !code -> { out += sb.toString().trim(); sb.setLength(0) }
+                else -> sb.append(c)
+            }
+            i++
+        }
+        if (sb.isNotBlank()) out += sb.toString().trim()
+        return out
+    }
 
     private fun para(s: String) = Block.Paragraph(listOf(Run(s)))
 

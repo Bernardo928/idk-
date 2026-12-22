@@ -128,6 +128,11 @@ class ComponentsTest(private val theme: ThemeMode, private val font: Float) {
            - detalhe com recuo
         - item solto
 
+        | Fruta | Cor | Quando comprar |
+        |---|---|---|
+        | Uva | Roxa | De dezembro a março, quando está mais doce |
+        | Kiwi | Verde | O ano todo |
+
         > Uma citação curta.
 
         ---
