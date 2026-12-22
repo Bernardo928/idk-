@@ -1,5 +1,5 @@
 # Builds a tiny random llama GGUF (vocab copied from a llama.cpp vocab file) for the JNI smoke test.
-# usage: mkmodel.py <vocab.gguf> <out.gguf> <n_embd>
+# usage: mkmodel.py <vocab.gguf> <out.gguf> <n_embd> [n_layers]
 import sys, numpy as np, gguf
 src, dst = sys.argv[1], sys.argv[2]
 r = gguf.GGUFReader(src)
@@ -21,7 +21,7 @@ for f in r.fields.values():
         w.add_key_value(f.name, bytes(f.parts[f.data[0]]).decode(), t)
     else:
         w.add_key_value(f.name, f.parts[f.data[0]].tolist()[0], t)
-E, L, H, FF, CTX = int(sys.argv[3]), 2, 4, 128, 512
+E, L, H, FF, CTX = int(sys.argv[3]), int(sys.argv[4]) if len(sys.argv) > 4 else 2, 4, 128, 512
 w.add_context_length(CTX); w.add_embedding_length(E); w.add_block_count(L)
 w.add_feed_forward_length(FF); w.add_head_count(H); w.add_head_count_kv(H)
 w.add_rope_dimension_count(E // H); w.add_layer_norm_rms_eps(1e-5); w.add_file_type(0)
