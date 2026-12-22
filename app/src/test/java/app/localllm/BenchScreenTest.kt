@@ -1,5 +1,11 @@
 package app.localllm
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import app.localllm.settings.AppSettings
+import app.localllm.engine.ChatMsg
 import android.os.Looper
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -90,27 +96,42 @@ class BenchScreenTest {
 
     // --- ready, working, result ---
 
-    @Test fun readyShowsTestButtonAndSaysItWaitsForARunningReply() {
+    @Test fun readyShowsTheTestButton() {
         val v = vm()
         install()
         compose.setContent { LocalLlmTheme(Palettes.Dark) { BenchScreen(v, {}) } }
         compose.onNodeWithText("Testar").assertHeightIsAtLeast(48.dp).assertIsDisplayed()
-        compose.onNodeWithText("Se a IA estiver escrevendo uma resposta, o teste começa quando ela terminar.").assertIsDisplayed()
         compose.onNodeWithText("Nenhum teste ainda. Toque em Testar para começar.", substring = true).assertExists()
     }
 
-    @Test fun workingShowsWhatHappensTheWaitNoteAndAStopThatWorks() {
+    @Test fun workingShowsWhatHappensAndAStopThatWorks() {
         install()
         val v = vm()
         compose.setContent { LocalLlmTheme(Palettes.Dark) { BenchScreen(v, {}) } }
         compose.runOnIdle { v.status.value = BenchStatus.Working(false, 1, 3) }
         compose.onNodeWithText("Testando a rapidez").assertIsDisplayed()
         compose.onNodeWithText("Medição 2 de 3").assertIsDisplayed()
-        compose.onNodeWithText("o teste espera ela terminar", substring = true).assertIsDisplayed()
         compose.onAllNodesWithText("Testar").assertCountEquals(0)
         compose.onNodeWithText("Parar").assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithText("Testar").assertIsDisplayed()
         compose.onNodeWithText("Teste parado.").assertIsDisplayed()
+    }
+
+    @Test fun saysThatItWaitsWhileAReplyIsBeingWritten() {
+        install()
+        app.fake.script = listOf(Step.Pause)
+        val model = app.models.installed.value.first()
+        val reply = CoroutineScope(Dispatchers.Default).launch {
+            app.engines.generate(model, AppSettings(), listOf(ChatMsg("user", "oi"))).collect()
+        }
+        val v = vm()
+        compose.setContent { LocalLlmTheme(Palettes.Dark) { BenchScreen(v, {}) } }
+        compose.runOnIdle { v.status.value = BenchStatus.Working(false, 0, 3) }
+        fun waiting() = compose.onAllNodesWithText("Esperando a IA terminar a resposta…").fetchSemanticsNodes().isNotEmpty()
+        compose.waitUntil(5_000) { idle(); waiting() }
+        app.fake.resume()
+        compose.waitUntil(5_000) { idle(); !waiting() }
+        runBlocking { reply.join() }
     }
 
     @Test fun searchingNamesTheCoresBeingTried() {
@@ -130,6 +151,10 @@ class BenchScreenTest {
         compose.onNodeWithText("Mais rápido do que você lê").assertIsDisplayed()
         val facts = factsOf(result(12.0))
         assertTrue(top("Mais rápido do que você lê") < top(facts.first().label))
+        // The rest of the numbers wait behind a row, so the answer is not buried.
+        compose.onAllNodesWithText(facts[1].label).assertCountEquals(0)
+        scrollTo("Ver todos os números")
+        compose.onNodeWithText("Ver todos os números").performClick()
         facts.forEach { f ->
             assertTrue("no explanation for ${f.label}", f.explanation.length > 20 && f.explanation.trim().endsWith("."))
             scrollTo(f.explanation)

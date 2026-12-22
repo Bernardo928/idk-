@@ -176,6 +176,9 @@ class BenchViewModel(app: Application) : AndroidViewModel(app) {
     val opening: StateFlow<Boolean> = a.engines.state.map { it is EngineState.Loading }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    /** The AI is writing a reply: the test only starts after it. */
+    val waiting: StateFlow<Boolean> = a.engines.replying
+
     val selected = mutableStateOf<String?>(null)
     val config = mutableStateOf(BenchConfig())
     val status = mutableStateOf<BenchStatus>(BenchStatus.Idle)

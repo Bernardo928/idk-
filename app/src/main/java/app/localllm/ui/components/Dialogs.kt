@@ -31,7 +31,7 @@ import java.util.Locale
 
 /** Numbers as people in Brazil read them: "2,74 GB". */
 object Fmt {
-    private val br = Locale.forLanguageTag("pt-BR")
+    val br: Locale = Locale.forLanguageTag("pt-BR")
     fun gb(bytes: Long) = if (bytes <= 0) "?" else "%.2f GB".format(br, bytes / 1e9)
     fun gb1(value: Double) = "%.1f GB".format(br, value)
     fun dec(value: Float, digits: Int = 2) = "%.${digits}f".format(br, value)

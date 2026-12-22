@@ -231,13 +231,10 @@ private fun TestCard(vm: BenchViewModel, installed: List<InstalledModel>, model:
         when (status) {
             BenchStatus.Idle -> {
                 FilledButton("Testar", vm::run, Modifier.fillMaxWidth())
-                Text(
-                    "Se a IA estiver escrevendo uma resposta, o teste começa quando ela terminar.",
-                    style = Type.footnote, color = p.label3, textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = Dim.s),
-                )
             }
-            is BenchStatus.Working -> Working(status, vm.opening.collectAsStateWithLifecycle().value, vm::stop)
+            is BenchStatus.Working -> Working(
+                status, vm.waiting.collectAsStateWithLifecycle().value, vm.opening.collectAsStateWithLifecycle().value, vm::stop,
+            )
         }
         vm.error.value?.let { Notice(Icons.Rounded.ErrorOutline, "Não deu certo", it, Modifier.padding(top = Dim.m)) }
         vm.message.value?.let {
@@ -248,11 +245,12 @@ private fun TestCard(vm: BenchViewModel, installed: List<InstalledModel>, model:
 
 /** What is happening, how far it is, and a way out. */
 @Composable
-private fun Working(st: BenchStatus.Working, opening: Boolean, onStop: () -> Unit) {
+private fun Working(st: BenchStatus.Working, waiting: Boolean, opening: Boolean, onStop: () -> Unit) {
     val p = LocalPalette.current
     val step = (st.done + 1).coerceAtMost(st.total)
     val title = if (st.searching) "Procurando a melhor configuração" else "Testando a rapidez"
     val line = when {
+        waiting -> "Esperando a IA terminar a resposta…"
         opening -> "Abrindo a IA…"
         st.searching -> "Testando com ${st.threads} núcleos: $step de ${st.total}"
         else -> "Medição $step de ${st.total}"
@@ -270,10 +268,6 @@ private fun Working(st: BenchStatus.Working, opening: Boolean, onStop: () -> Uni
                 progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
                 contentDescription = "Progresso do teste"
             },
-        )
-        Text(
-            "Se a IA estiver escrevendo uma resposta, o teste espera ela terminar. Mantenha esta tela aberta.",
-            style = Type.footnote, color = p.label3, modifier = Modifier.padding(top = Dim.m),
         )
         Spacer(Modifier.height(Dim.m))
         TintedButton("Parar", onStop, Modifier.fillMaxWidth())
@@ -300,7 +294,11 @@ private fun LatestResult(r: BenchResult, onDelete: () -> Unit) {
             PlainIconButton(Icons.Rounded.DeleteOutline, "Apagar este resultado", onDelete, tint = p.label3)
         }
         Spacer(Modifier.height(Dim.s))
-        factsOf(r).forEach { RowSeparator(inset = false); FactRow(it) }
+        val facts = factsOf(r)
+        RowSeparator(inset = false)
+        FactRow(facts.first())
+        RowSeparator(inset = false)
+        Expandable("Ver todos os números") { facts.drop(1).forEach { RowSeparator(inset = false); FactRow(it) } }
     }
 }
 
@@ -310,7 +308,7 @@ private fun verdictIcon(v: Verdict) = when (v) {
     Verdict.SLOWER -> Icons.Rounded.HourglassBottom
 }
 
-private fun whenText(time: Long) = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(time))
+private fun whenText(time: Long) = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, Fmt.br).format(Date(time))
 
 /** One number with its explanation underneath, read as one thing. */
 @Composable

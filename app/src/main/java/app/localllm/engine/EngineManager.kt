@@ -36,6 +36,9 @@ class EngineManager(
     private val mutex = Mutex()
     private val _state = MutableStateFlow<EngineState>(EngineState.Empty)
     val state: StateFlow<EngineState> = _state.asStateFlow()
+    private val _replying = MutableStateFlow(false)
+    /** A reply (chat or terminal) is being written: whoever asks now waits for it. */
+    val replying: StateFlow<Boolean> = _replying.asStateFlow()
     private var current: LlmEngine? = null
     private var loadedKey: String? = null
     private var idleUnload: Job? = null
@@ -66,7 +69,8 @@ class EngineManager(
             val p = params(model.id)
             val engine = load(model, s, p) { emit(GenEvent.Loading) }
             val system = (p.systemPrompt ?: s.systemPrompt).trim()
-            emitAll(
+            _replying.value = true
+            try { emitAll(
                 engine.generate(
                     GenRequest(
                         messages = if (system.isEmpty()) messages else listOf(ChatMsg("system", system)) + messages,
@@ -78,7 +82,7 @@ class EngineManager(
                         prefill = prefill,
                     )
                 )
-            )
+            ) } finally { _replying.value = false }
         }
     }.flowOn(Dispatchers.Default)
 

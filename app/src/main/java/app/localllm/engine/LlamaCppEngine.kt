@@ -101,9 +101,13 @@ class LlamaCppEngine(nativeLibDir: String, safeCpu: Boolean = false) : LlmEngine
     override suspend fun bench(pp: Int, tg: Int, reps: Int, threads: Int): BenchNumbers? = withContext(thread) {
         if (!loaded) return@withContext null
         CrashReport.phase = "teste de velocidade"
+        // The measurement blocks this thread: "Parar" reaches it through the native cancel flag.
+        val stop = CoroutineScope(coroutineContext + Dispatchers.Default).launch {
+            try { awaitCancellation() } finally { LlamaNative.nativeCancel() }
+        }
         try {
             val r = LlamaNative.nativeBench(pp, tg, reps, threads) ?: return@withContext null
             BenchNumbers(r[0], r[1], r[2], r[3], r[4].toLong(), r[5].toLong())
-        } finally { CrashReport.phase = "pronto" }
+        } finally { withContext(NonCancellable) { stop.cancelAndJoin() }; CrashReport.phase = "pronto" }
     }
 }
