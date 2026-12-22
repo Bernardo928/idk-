@@ -18,8 +18,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import java.io.File
 
-@Serializable
-data class SavedMessage(val role: String, val text: String)
 
 class ChatMessage(val id: Long, val role: String, text: String) {
     val text = mutableStateOf(text)
