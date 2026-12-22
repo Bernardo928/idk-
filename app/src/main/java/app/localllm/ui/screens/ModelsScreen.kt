@@ -58,12 +58,12 @@ internal fun ModelsBody(
     val searchAnchor = rememberAnchor()
     val active = settings?.activeModelId
     fun inUse(m: InstalledModel) = if (active == null) installed.firstOrNull()?.id == m.id else active == m.id
-    // The one place a download of the default AIs starts, so the notification permission can be asked here.
-    fun startInstall(spec: ModelSpec, q: QuantFile) { vm.notice.value = null; vm.install(spec, q) }
+    val askToNotify = rememberAskToNotify()
+    fun startInstall(spec: ModelSpec, q: QuantFile) { vm.notice.value = null; vm.install(spec, q); askToNotify() }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dim.xxl + LocalBottomBar.current)) {
         item(key = "title") {
-            LargeTitle("IAs", Modifier.semantics(mergeDescendants = true) { heading() }) {
+            LargeTitle("IAs") {
                 if (advanced) GlassIconButton(
                     Icons.Rounded.Search, "Buscar no Hugging Face e Ollama",
                     { sheets.open(searchAnchor.rect) { close -> HubSheet(vm, close) } },
@@ -88,7 +88,7 @@ internal fun ModelsBody(
             }
         }
 
-        item(key = "phone-title") { Heading("No celular") }
+        item(key = "phone-title") { SectionHeader("No celular") }
         item(key = "tabs") {
             Segmented(
                 options = phones.indices.toList(), selected = tab,
@@ -123,7 +123,7 @@ internal fun ModelsBody(
         // Installed AIs that are not one of the two tabs (found by search or added by the terminal).
         val others = installed.filter { m -> phones.none { it.id == m.id } }
         if (others.isNotEmpty()) item(key = "installed") {
-            Heading("Outras instaladas")
+            SectionHeader("Outras instaladas")
             Grouped {
                 others.forEachIndexed { i, m ->
                     if (i > 0) RowSeparator(inset = false)
@@ -139,7 +139,7 @@ internal fun ModelsBody(
         item(key = "cloud") { CloudSection(vm, advanced, openChat) }
 
         if (advanced) item(key = "add") {
-            Heading("Outras IAs")
+            SectionHeader("Outras IAs")
             Grouped {
                 SettingRow(
                     "Adicionar pelo terminal", subtitle = "pull <link .gguf do Hugging Face>",
@@ -176,12 +176,6 @@ internal fun ModelsBody(
             onDismiss = { toDelete = null },
         )
     }
-}
-
-/** Section title the screen reader can jump to. */
-@Composable
-internal fun Heading(text: String) {
-    Box(Modifier.semantics(mergeDescendants = true) { heading() }) { SectionHeader(text) }
 }
 
 internal fun QuantFile.friendly() = quant?.friendly ?: type
@@ -348,7 +342,7 @@ private fun Versions(
         VersionRow(q, isBest = q.file == best?.file, isInstalled = q.file == installedFile, fits = fits(q), selected = q.file == pickFile, advanced = advanced) { onPick(q) }
     }
     if (advanced) {
-        Heading("Versões")
+        SectionHeader("Versões")
         Grouped { Rows() }
         SectionFooter("Cada versão guarda a IA com mais ou menos detalhe (a quantização). Melhor é a de maior qualidade que cabe na RAM, a memória deste celular.")
     } else {

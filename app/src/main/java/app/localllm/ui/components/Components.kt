@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -125,19 +126,19 @@ fun LargeTitle(text: String, modifier: Modifier = Modifier, trailing: @Composabl
         modifier.fillMaxWidth().padding(start = Dim.xl, end = Dim.l, top = Dim.l, bottom = Dim.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = Type.largeTitle, color = LocalPalette.current.label, modifier = Modifier.weight(1f))
+        Text(text, style = Type.largeTitle, color = LocalPalette.current.label, modifier = Modifier.weight(1f).semantics { heading() })
         trailing()
     }
 }
 
-/** Small, quiet section title (Hellius: 11px semibold, faint). */
+/** Small, quiet section title. A heading for screen readers, which can jump from one to the next. */
 @Composable
 fun SectionHeader(text: String) {
     Text(
         text,
         style = Type.footnote.copy(fontWeight = FontWeight.SemiBold),
         color = LocalPalette.current.label3,
-        modifier = Modifier.padding(start = Dim.xl + Dim.xs, end = Dim.l, top = Dim.xxl, bottom = Dim.s),
+        modifier = Modifier.semantics { heading() }.padding(start = Dim.xl + Dim.xs, end = Dim.l, top = Dim.xxl, bottom = Dim.s),
     )
 }
 

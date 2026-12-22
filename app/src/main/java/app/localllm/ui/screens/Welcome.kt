@@ -1,7 +1,6 @@
 package app.localllm.ui.screens
 
 import android.Manifest
-import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,7 +18,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -45,18 +43,11 @@ fun Welcome(models: ModelsViewModel, openModels: () -> Unit) {
     val spec = remember(settings?.liteMode) { models.recommended }
     val quant = remember(spec, settings?.liteMode) { models.best(spec) ?: spec.quants.minByOrNull { it.sizeBytes } }
     val state by remember(spec.id) { models.state(spec.id) }.collectAsStateWithLifecycle(DownloadState.Idle)
-    val context = LocalContext.current
-    val start = { quant?.let { models.install(spec, it) }; Unit }
-    // The download goes on whatever the answer: without the permission it only loses the "finished" notification.
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { start() }
+    val askToNotify = rememberAskToNotify()
     WelcomeContent(
         name = spec.name, plain = spec.plain, size = quant?.let { Fmt.gb(it.sizeBytes) } ?: "",
         state = state, notice = models.notice.value,
-        onDownload = {
-            val needsAsk = Build.VERSION.SDK_INT >= 33 &&
-                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            if (needsAsk) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else start()
-        },
+        onDownload = { quant?.let { models.install(spec, it) }; askToNotify() },
         onCancel = { models.cancel(spec.id) },
         onOther = openModels,
     )
@@ -71,6 +62,16 @@ fun Welcome(models: ModelsViewModel, openModels: () -> Unit) {
             onDismiss = { models.confirm.value = null },
         )
     }
+}
+
+/**
+ * Asks to show notifications (Android 13+), for "avisamos quando terminar" to be true. Call it after starting the
+ * download, which goes on whatever the answer. Does nothing when already allowed.
+ */
+@Composable
+internal fun rememberAskToNotify(): () -> Unit {
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    return { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
 }
 
 @Composable

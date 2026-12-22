@@ -183,6 +183,7 @@ private fun FileList(vm: ModelsViewModel, m: HubModel, files: List<HubFile>) {
         return
     }
     val best = remember(files) { vm.bestHub(files) }
+    val askToNotify = rememberAskToNotify()
     files.forEach { f ->
         val id = remember(f) { Hub.toSpec(m, f).first.id }
         val st by remember(id) { vm.state(id) }.collectAsStateWithLifecycle(DownloadState.Idle)
@@ -190,7 +191,7 @@ private fun FileList(vm: ModelsViewModel, m: HubModel, files: List<HubFile>) {
         val busy = st is DownloadState.Running
         Row(
             Modifier.fillMaxWidth().heightIn(min = Dim.touch)
-                .springClick(pressedScale = 0.96f, enabled = !busy) { vm.notice.value = null; vm.installHub(m, f) }
+                .springClick(pressedScale = 0.96f, enabled = !busy) { vm.notice.value = null; vm.installHub(m, f); askToNotify() }
                 .semantics(mergeDescendants = true) { role = Role.Button }
                 .padding(horizontal = Dim.xl, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,

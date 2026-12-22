@@ -77,11 +77,6 @@ internal fun deviceFacts(name: String, system: String, ramGb: Double, cores: Int
     ),
 )
 
-private fun Modifier.asHeading() = semantics { heading() }
-
-@Composable
-private fun Heading(text: String) = Box(Modifier.asHeading()) { SectionHeader(text) }
-
 private const val RECENT = 5
 
 /** Speed test: does the AI write faster than you read? Words first, numbers after. */
@@ -107,7 +102,7 @@ fun BenchScreen(vm: BenchViewModel, openModels: () -> Unit) {
     var confirmClear by remember { mutableStateOf(false) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dim.xxl + LocalBottomBar.current)) {
-        item(key = "title") { LargeTitle("Velocidade", Modifier.asHeading()) }
+        item(key = "title") { LargeTitle("Velocidade") }
         item(key = "test") { TestCard(vm, installed, model) }
         item(key = "verdict") {
             val latest = results.firstOrNull()
@@ -117,7 +112,7 @@ fun BenchScreen(vm: BenchViewModel, openModels: () -> Unit) {
 
         item(key = "past-h") {
             Row(Modifier.fillMaxWidth().padding(end = Dim.s), verticalAlignment = Alignment.Bottom) {
-                Box(Modifier.weight(1f)) { Heading("Resultados anteriores") }
+                Box(Modifier.weight(1f)) { SectionHeader("Resultados anteriores") }
                 if (results.isNotEmpty()) Text(
                     "Limpar tudo", style = Type.subhead, color = LocalPalette.current.red,
                     modifier = Modifier.springClick { confirmClear = true }
@@ -172,7 +167,7 @@ fun BenchScreen(vm: BenchViewModel, openModels: () -> Unit) {
 private fun NoAi(openModels: () -> Unit) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize().padding(bottom = LocalBottomBar.current)) {
-        LargeTitle("Velocidade", Modifier.asHeading())
+        LargeTitle("Velocidade")
         Column(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = Dim.xl),
             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
@@ -213,7 +208,7 @@ private fun TestCard(vm: BenchViewModel, installed: List<InstalledModel>, model:
                     Column(Modifier.padding(vertical = Dim.l)) {
                         Text(
                             "IA para testar", style = Type.title3, color = p.label,
-                            modifier = Modifier.padding(horizontal = Dim.xl, vertical = Dim.s).asHeading(),
+                            modifier = Modifier.padding(horizontal = Dim.xl, vertical = Dim.s).semantics { heading() },
                         )
                         installed.forEach { m ->
                             SettingRow(m.spec.name, subtitle = versionLine(m), onClick = { vm.selected.value = m.id; close() }) {
@@ -278,7 +273,7 @@ private fun Working(st: BenchStatus.Working, waiting: Boolean, opening: Boolean,
 private fun LatestResult(r: BenchResult, onDelete: () -> Unit) {
     val p = LocalPalette.current
     val verdict = Pace.verdict(r.tgTps)
-    Heading("Último resultado")
+    SectionHeader("Último resultado")
     Grouped {
         Row(Modifier.padding(start = Dim.l, top = Dim.l, end = Dim.xs), verticalAlignment = Alignment.Top) {
             Icon(verdictIcon(verdict), contentDescription = null, tint = p.label, modifier = Modifier.size(28.dp))
@@ -326,7 +321,7 @@ private fun BestConfig(vm: BenchViewModel) {
     val p = LocalPalette.current
     val inUse by vm.threadsSetting.collectAsStateWithLifecycle()
     val cands = vm.candidates
-    Heading("Achar a melhor configuração")
+    SectionHeader("Achar a melhor configuração")
     Grouped {
         Column(Modifier.padding(Dim.l)) {
             Text(
