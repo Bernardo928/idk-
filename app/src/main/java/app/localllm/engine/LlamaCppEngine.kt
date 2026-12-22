@@ -1,9 +1,10 @@
 package app.localllm.engine
 
+import app.localllm.CrashReport
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.callbackFlow
 import java.util.concurrent.Executors
 
 /**
@@ -22,62 +23,87 @@ class LlamaCppEngine(nativeLibDir: String, safeCpu: Boolean = false) : LlmEngine
     private var loaded = false
 
     init {
-        val cpu = runBlocking(thread) { LlamaNative.nativeInit(nativeLibDir, safeCpu) }
-        app.localllm.CrashReport.cpuNote = cpu
+        CrashReport.cpuNote = runBlocking(thread) { LlamaNative.nativeInit(nativeLibDir, safeCpu) }
     }
 
     override suspend fun load(cfg: LoadConfig) = withContext(thread) {
         if (loaded) LlamaNative.nativeUnload()
-        app.localllm.CrashReport.phase = "carregando"
-        val rc = LlamaNative.nativeLoad(cfg.modelPath, cfg.contextSize, cfg.threads, cfg.temperature, cfg.liteMode)
-        if (rc != 0) throw EngineException(
-            when (rc) {
-                1 -> "Não foi possível abrir o modelo. O arquivo pode estar corrompido."
-                2 -> "Memória insuficiente para o contexto. Ative o Modo leve ou reduza o contexto."
-                else -> "Falha ao carregar o modelo (código $rc)."
-            }
-        )
+        loaded = false
+        CrashReport.phase = "carregando"
+        val rc = LlamaNative.nativeLoad(cfg.modelPath, cfg.contextSize, cfg.threads, cfg.liteMode)
+        if (rc != 0) {
+            CrashReport.phase = ""
+            throw EngineException(
+                when (rc) {
+                    1 -> "Não consegui abrir esta IA. O arquivo pode ter vindo com defeito: apague e baixe de novo."
+                    2 -> "Faltou memória para abrir esta IA. Feche outros apps ou ligue o Modo leve em Ajustes."
+                    else -> "Não consegui abrir esta IA (código $rc). Feche o app e tente de novo."
+                }
+            )
+        }
         loaded = true
-        app.localllm.CrashReport.phase = "pronto"
-        if (LlamaNative.nativeSetSystemPrompt(cfg.systemPrompt) != 0) throw EngineException("Prompt de sistema longo demais.")
+        CrashReport.phase = "pronto"
     }
 
-    override fun generate(prompt: String, maxTokens: Int): Flow<String> = flow {
-        if (!loaded) throw EngineException("Nenhum modelo carregado.")
-        app.localllm.CrashReport.phase = "lendo a mensagem (${prompt.length} caracteres)"
-        if (LlamaNative.nativeStartTurn(prompt, maxTokens) != 0) throw EngineException("Falha ao processar a mensagem.")
-        var n = 0
-        try {
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                app.localllm.CrashReport.phase = "gerando token ${++n}"
-                val piece = LlamaNative.nativeNextToken() ?: break
-                if (piece.isNotEmpty()) emit(piece)
+    override fun generate(req: GenRequest): Flow<GenEvent> = callbackFlow {
+        launch(thread) {
+            if (!loaded) throw EngineException("Nenhuma IA aberta.")
+            send(GenEvent.Reading(0))
+            CrashReport.phase = "lendo a conversa (${req.messages.sumOf { it.content.length }} caracteres)"
+            try {
+                val progress = this@callbackFlow.launch(Dispatchers.Default) {
+                    while (true) { delay(250); send(GenEvent.Reading(LlamaNative.nativePromptProgress())) }
+                }
+                val rc = try {
+                    LlamaNative.nativeStartTurn(
+                        req.messages.map { it.role }.toTypedArray(), req.messages.map { it.content }.toTypedArray(),
+                        req.prefill, req.maxTokens, req.temperature, req.think, req.threads,
+                    )
+                } finally { progress.cancelAndJoin() }
+                when (rc) {
+                    0 -> Unit
+                    3 -> throw EngineException("Esta mensagem é longa demais para esta IA. Divida em partes menores.")
+                    4 -> { channel.close(); return@launch } // the collector is already gone
+                    else -> throw EngineException("A IA não conseguiu ler a mensagem. Tente enviar de novo.")
+                }
+                var n = 0
+                val t0 = System.nanoTime()
+                while (true) {
+                    ensureActive()
+                    CrashReport.phase = "gerando token ${n + 1}"
+                    val piece = LlamaNative.nativeNextToken() ?: break
+                    n++
+                    if (piece.isNotEmpty()) send(GenEvent.Text(piece))
+                }
+                val reason = when (LlamaNative.nativeFinishReason()) {
+                    0 -> FinishReason.END
+                    1 -> FinishReason.LENGTH
+                    2 -> { channel.close(); return@launch }
+                    else -> throw EngineException("A IA parou por um erro. Toque em Refazer para tentar de novo.")
+                }
+                val secs = (System.nanoTime() - t0) / 1e9
+                send(GenEvent.Done(reason, n, if (secs > 0) n / secs else 0.0))
+                channel.close()
+            } finally {
+                CrashReport.phase = "pronto"
             }
-        } finally {
-            LlamaNative.nativeEndTurn()
-            app.localllm.CrashReport.phase = "pronto"
         }
-    }.flowOn(thread)
-
-    override suspend fun resetChat(systemPrompt: String, history: List<Pair<String, String>>) = withContext(thread) {
-        if (!loaded) return@withContext
-        LlamaNative.nativeSetSystemPrompt(systemPrompt)
-        // Keep only what fits comfortably: the most recent messages.
-        history.takeLast(12).forEach { (role, content) -> LlamaNative.nativeAppendHistory(role, content) }
+        // Runs as soon as the collector is cancelled, while the native thread may be deep in a read.
+        awaitClose { LlamaNative.nativeCancel() }
     }
 
     override suspend fun unload() = withContext(thread) {
         if (loaded) LlamaNative.nativeUnload()
         loaded = false
-        app.localllm.CrashReport.phase = ""
+        CrashReport.phase = ""
     }
 
-    override suspend fun bench(pp: Int, tg: Int, reps: Int): BenchNumbers? = withContext(thread) {
+    override suspend fun bench(pp: Int, tg: Int, reps: Int, threads: Int): BenchNumbers? = withContext(thread) {
         if (!loaded) return@withContext null
-        val r = LlamaNative.nativeBench(pp, tg, reps) ?: return@withContext null
-        BenchNumbers(r[0], r[1], r[2], r[3], r[4].toLong(), r[5].toLong())
+        CrashReport.phase = "teste de velocidade"
+        try {
+            val r = LlamaNative.nativeBench(pp, tg, reps, threads) ?: return@withContext null
+            BenchNumbers(r[0], r[1], r[2], r[3], r[4].toLong(), r[5].toLong())
+        } finally { CrashReport.phase = "pronto" }
     }
-
-    fun systemInfo(): String = runBlocking(thread) { LlamaNative.nativeSystemInfo() }
 }

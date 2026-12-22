@@ -86,7 +86,7 @@ class BenchViewModel(app: Application) : AndroidViewModel(app) {
                 else a.bench.add(
                     BenchResult(
                         model.spec.name, model.quant.type, r.modelBytes, r.params, cfg.pp, cfg.tg, cfg.reps,
-                        r.ppTps, r.ppSd, r.tgTps, r.tgSd, device.inferenceThreads, s.liteMode, System.currentTimeMillis(),
+                        r.ppTps, r.ppSd, r.tgTps, r.tgSd, a.engines.threads(s), s.liteMode, System.currentTimeMillis(),
                     )
                 )
             } catch (e: Exception) {

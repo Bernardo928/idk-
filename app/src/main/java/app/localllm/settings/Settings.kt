@@ -19,6 +19,9 @@ class SettingsRepository(private val context: Context) {
         val maxTokens = intPreferencesKey("max_tokens")
         val system = stringPreferencesKey("system_prompt")
         val active = stringPreferencesKey("active_model")
+        val think = booleanPreferencesKey("think")
+        val threads = intPreferencesKey("threads")
+        val advanced = booleanPreferencesKey("advanced")
     }
 
     val flow: Flow<AppSettings> = context.store.data.map { p ->
@@ -33,6 +36,9 @@ class SettingsRepository(private val context: Context) {
             maxTokens = p[K.maxTokens] ?: d.maxTokens,
             systemPrompt = p[K.system] ?: d.systemPrompt,
             activeModelId = p[K.active],
+            think = p[K.think] ?: d.think,
+            threads = p[K.threads] ?: d.threads,
+            advanced = p[K.advanced] ?: d.advanced,
         )
     }
 
@@ -47,4 +53,10 @@ class SettingsRepository(private val context: Context) {
     suspend fun setActiveModel(id: String?) = context.store.edit {
         if (id == null) it.remove(K.active) else it[K.active] = id
     }
+    suspend fun setThink(v: Boolean) = context.store.edit { it[K.think] = v }
+    suspend fun setThreads(v: Int) = context.store.edit { it[K.threads] = v }
+    suspend fun setAdvanced(v: Boolean) = context.store.edit { it[K.advanced] = v }
+
+    /** First start of this version: whoever already used the app keeps every tab. */
+    suspend fun decideAdvanced(usedBefore: Boolean) = context.store.edit { if (K.advanced !in it) it[K.advanced] = usedBefore }
 }

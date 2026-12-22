@@ -18,8 +18,6 @@ import java.net.URL
 class MagnitudeEngine(private val nativeLibDir: String, private val cacheDir: File) : LlmEngine {
     override val name = "Magnitude"
     private var process: Process? = null
-    private var systemPrompt = ""
-    private val history = mutableListOf<Pair<String, String>>()
     private val port = 27311
 
     val binary get() = File(nativeLibDir, "libmagnitude.so")
@@ -45,8 +43,6 @@ class MagnitudeEngine(private val nativeLibDir: String, private val cacheDir: Fi
             if (runCatching { get("/health") == 200 }.getOrDefault(false)) break
             delay(500)
         }
-        systemPrompt = cfg.systemPrompt
-        history.clear()
     }
 
     private fun get(path: String): Int =
@@ -55,24 +51,23 @@ class MagnitudeEngine(private val nativeLibDir: String, private val cacheDir: Fi
             responseCode.also { disconnect() }
         }
 
-    override fun generate(prompt: String, maxTokens: Int): Flow<String> = flow {
+    override fun generate(req: GenRequest): Flow<GenEvent> = flow {
         val msgs = buildJsonArray {
-            if (systemPrompt.isNotBlank()) add(buildJsonObject { put("role", "system"); put("content", systemPrompt) })
-            history.forEach { (u, a) ->
-                add(buildJsonObject { put("role", "user"); put("content", u) })
-                add(buildJsonObject { put("role", "assistant"); put("content", a) })
-            }
-            add(buildJsonObject { put("role", "user"); put("content", prompt) })
+            req.messages.forEach { add(buildJsonObject { put("role", it.role); put("content", it.content) }) }
+            if (req.prefill.isNotEmpty()) add(buildJsonObject { put("role", "assistant"); put("content", req.prefill) })
         }
         val body = buildJsonObject {
-            put("model", "local"); put("stream", true); put("max_tokens", maxTokens); put("messages", msgs)
+            put("model", "local"); put("stream", true); put("max_tokens", req.maxTokens)
+            put("temperature", req.temperature); put("messages", msgs)
         }.toString()
         val conn = (URL("http://127.0.0.1:$port/v1/chat/completions").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; doOutput = true
             setRequestProperty("Content-Type", "application/json")
         }
         conn.outputStream.use { it.write(body.toByteArray()) }
-        val reply = StringBuilder()
+        var n = 0
+        var reason = FinishReason.END
+        val t0 = System.nanoTime()
         try {
             conn.inputStream.bufferedReader().useLines { lines ->
                 for (line in lines) {
@@ -80,27 +75,18 @@ class MagnitudeEngine(private val nativeLibDir: String, private val cacheDir: Fi
                     if (!line.startsWith("data:")) continue
                     val data = line.removePrefix("data:").trim()
                     if (data == "[DONE]") break
-                    val piece = runCatching {
-                        Json.parseToJsonElement(data).jsonObject["choices"]!!.jsonArray[0]
-                            .jsonObject["delta"]?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull
-                    }.getOrNull()
-                    if (!piece.isNullOrEmpty()) { reply.append(piece); emit(piece) }
+                    val choice = runCatching { Json.parseToJsonElement(data).jsonObject["choices"]!!.jsonArray[0].jsonObject }
+                        .getOrNull() ?: continue
+                    if (choice["finish_reason"]?.jsonPrimitive?.contentOrNull == "length") reason = FinishReason.LENGTH
+                    val piece = choice["delta"]?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull
+                    if (!piece.isNullOrEmpty()) { n++; emit(GenEvent.Text(piece)) }
                 }
             }
         } finally {
             conn.disconnect()
-            history += prompt to reply.toString()
         }
+        emit(GenEvent.Done(reason, n, n / ((System.nanoTime() - t0) / 1e9).coerceAtLeast(0.001)))
     }.flowOn(Dispatchers.IO)
-
-    override suspend fun resetChat(systemPrompt: String, history: List<Pair<String, String>>) {
-        this.systemPrompt = systemPrompt
-        this.history.clear()
-        history.chunked(2).forEach { pair ->
-            val u = pair.getOrNull(0)?.takeIf { it.first == "user" }?.second ?: return@forEach
-            this.history += u to (pair.getOrNull(1)?.second ?: "")
-        }
-    }
 
     override suspend fun unload() = withContext(Dispatchers.IO) {
         process?.destroy()
@@ -108,5 +94,5 @@ class MagnitudeEngine(private val nativeLibDir: String, private val cacheDir: Fi
         process = null
     }
 
-    override suspend fun bench(pp: Int, tg: Int, reps: Int): BenchNumbers? = null
+    override suspend fun bench(pp: Int, tg: Int, reps: Int, threads: Int): BenchNumbers? = null
 }

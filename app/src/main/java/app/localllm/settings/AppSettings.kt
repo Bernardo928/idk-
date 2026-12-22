@@ -11,7 +11,13 @@ data class AppSettings(
     val engine: EngineKind = EngineKind.LLAMA_CPP,
     val contextSize: Int = 0, // 0 = automatic by RAM
     val temperature: Float = 0.7f,
-    val maxTokens: Int = 512,
+    val maxTokens: Int = 1024,
     val systemPrompt: String = "Você é um assistente útil. Responda em português do Brasil, de forma clara e direta.",
     val activeModelId: String? = null,
+    /** Reason before answering: better on hard questions, much slower. */
+    val think: Boolean = false,
+    /** Fast cores to use; 0 = automatic. The speed test stores the best number here. */
+    val threads: Int = 0,
+    /** Shows Velocidade, Terminal and the technical options. */
+    val advanced: Boolean = false,
 )

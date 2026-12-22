@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import app.localllm.LocalLlmApp
 import app.localllm.cloud.CloudTarget
 import app.localllm.cloud.Provider
+import app.localllm.engine.ChatMsg
+import app.localllm.engine.GenEvent
 import app.localllm.models.CatalogParser
 import app.localllm.models.InstalledModel
 import kotlinx.coroutines.*
@@ -112,12 +114,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             var pieces = 0
             val t0 = System.nanoTime()
             try {
-                val engine = a.engines.ensureLoaded(model, s)
-                a.engines.claim("chat", a.engines.systemPromptFor(model.id, s), history)
-                // Coalesce tokens: update the UI at most ~30 times per second.
                 var lastUi = 0L
-                engine.generate(text.trim(), s.maxTokens).collect { piece ->
-                    sb.append(piece); pieces++
+                a.engines.generate(model, s, (history + ("user" to text.trim())).map { ChatMsg(it.first, it.second) }).collect { ev ->
+                    if (ev is GenEvent.Text) { sb.append(ev.piece); pieces++ }
                     val now = System.nanoTime()
                     if (now - lastUi > 33_000_000) { reply.text.value = sb.toString(); lastUi = now }
                 }
@@ -174,8 +173,5 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         stop()
         messages.clear()
         persist()
-        val m = activeModel.value ?: return // cloud chats keep no state on the server
-        val s = settings.value ?: return
-        viewModelScope.launch { a.engines.resetConversation("chat", a.engines.systemPromptFor(m.id, s)) }
     }
 }

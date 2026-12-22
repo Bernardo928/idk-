@@ -1,7 +1,9 @@
 package app.localllm
 
+import android.app.Activity
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.os.Bundle
 import app.localllm.device.DeviceProfile
 import app.localllm.engine.EngineManager
 import app.localllm.engine.LlamaCppEngine
@@ -21,7 +23,7 @@ open class LocalLlmApp : Application() {
     val settings by lazy { SettingsRepository(this) }
     val device by lazy { DeviceProfile.read(this) }
     val models by lazy { ModelRepository(this) }
-    val engines by lazy {
+    open val engines by lazy {
         val libDir = applicationInfo.nativeLibraryDir.orEmpty() // null under Robolectric
         val am = getSystemService(android.app.ActivityManager::class.java)
         EngineManager(models, device, { LlamaCppEngine(libDir, CrashReport.safeCpu(this)) }, MagnitudeEngine(libDir, cacheDir)) {
@@ -36,14 +38,28 @@ open class LocalLlmApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashReport.install(this)
+        appScope.launch { settings.decideAdvanced(usedBefore = models.installed.value.isNotEmpty()) }
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(a: Activity) = engines.onForeground()
+            override fun onActivityCreated(a: Activity, b: Bundle?) = Unit
+            override fun onActivityResumed(a: Activity) = Unit
+            override fun onActivityPaused(a: Activity) = Unit
+            override fun onActivityStopped(a: Activity) = Unit
+            override fun onActivitySaveInstanceState(a: Activity, b: Bundle) = Unit
+            override fun onActivityDestroyed(a: Activity) = Unit
+        })
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        // The system is about to kill us for memory: free the model first.
-        @Suppress("DEPRECATION")
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
-            appScope.launch { engines.unload() }
+        // Android 14+ only sends these two levels: "off screen" and "off screen and may be killed".
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> engines.onBackground(appScope, 0)
+            level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> engines.onBackground(appScope, IDLE_UNLOAD_MS)
         }
+    }
+
+    companion object {
+        private const val IDLE_UNLOAD_MS = 2 * 60_000L
     }
 }

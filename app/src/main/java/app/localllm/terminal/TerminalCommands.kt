@@ -1,7 +1,9 @@
 package app.localllm.terminal
 
 import app.localllm.device.DeviceProfile
+import app.localllm.engine.ChatMsg
 import app.localllm.engine.EngineManager
+import app.localllm.engine.GenEvent
 import app.localllm.models.*
 import app.localllm.settings.SettingsRepository
 import kotlinx.coroutines.flow.first
@@ -125,13 +127,15 @@ class TerminalCommands(
             ?: return out("Modelo não instalado. Use: pull <QUANT>\n")
         val s = settings.flow.first()
         try {
-            out("${dim}carregando...$reset\r")
-            val engine = engines.ensureLoaded(model, s)
-            // One-shot: each run starts a clean conversation for this terminal.
-            engines.claim("term:$id:${System.nanoTime()}", engines.systemPromptFor(id, s))
-            out("              \r")
-            engine.generate(prompt, s.maxTokens).collect { out(it.replace("\n", "\r\n")) }
-            out("\n")
+            // One-shot: each run is a conversation of its own.
+            engines.generate(model, s, listOf(ChatMsg("user", prompt))).collect { ev ->
+                when (ev) {
+                    GenEvent.Loading -> out("${dim}carregando...$reset\r")
+                    is GenEvent.Reading -> out("${dim}lendo ${ev.percent}%   $reset\r")
+                    is GenEvent.Text -> out(ev.piece.replace("\n", "\r\n"))
+                    is GenEvent.Done -> out("\n${dim}%.1f tokens/s$reset\n".format(ev.tokensPerSec))
+                }
+            }
         } catch (e: Exception) {
             out("${red}${e.message}$reset\n")
         }
