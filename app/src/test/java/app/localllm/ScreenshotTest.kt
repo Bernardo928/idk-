@@ -44,12 +44,12 @@ class ScreenshotTest(private val theme: ThemeMode) {
     @Test
     fun screens() {
         val app = ApplicationProvider.getApplicationContext<LocalLlmApp>()
-        runBlocking { app.settings.setTheme(theme) } // before the activity starts
+        runBlocking { app.settings.setTheme(theme); app.settings.setAdvanced(true) } // before the activity starts
         ActivityScenario.launch(MainActivity::class.java).use {
             val dir = System.getProperty("shots.dir") ?: "build/shots"
             val t = theme.name.lowercase()
             fun shot(name: String) { compose.waitForIdle(); compose.onRoot().captureRoboImage("$dir/${t}_$name.png") }
-            for (label in listOf("Modelos", "Chat", "Ajustes")) {
+            for (label in listOf("IAs", "Chat", "Ajustes")) {
                 tab(label).performClick()
                 shot(label.lowercase())
             }
@@ -58,7 +58,7 @@ class ScreenshotTest(private val theme: ThemeMode) {
 
             // Second pass: one model installed, with a saved conversation.
             installFake(app)
-            tab("Modelos").performClick()
+            tab("IAs").performClick()
             shot("modelos_instalado")
             compose.onNode(hasContentDescription("Buscar no Hugging Face e Ollama")).performClick()
             shot("sheet_busca")
@@ -69,7 +69,7 @@ class ScreenshotTest(private val theme: ThemeMode) {
             compose.onNode(hasText("Claude")).performClick()
             shot("sheet_claude")
             it.onActivity { a -> a.onBackPressedDispatcher.onBackPressed() }; compose.mainClock.advanceTimeBy(1000)
-            tab("Bench").performClick()
+            tab("Velocidade").performClick()
             shot("bench")
             tab("Chat").performClick()
             shot("chat_conversa")
