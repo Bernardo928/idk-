@@ -47,7 +47,9 @@ class LlamaCppEngine(nativeLibDir: String, safeCpu: Boolean = false) : LlmEngine
 
     override fun generate(req: GenRequest): Flow<GenEvent> = callbackFlow {
         launch(thread) {
-            if (!loaded) throw EngineException("Nenhuma IA aberta.")
+            // Closing with the error, instead of throwing it, still delivers the text already sent.
+            fun fail(message: String) { channel.close(EngineException(message)) }
+            if (!loaded) return@launch fail("Nenhuma IA aberta.")
             send(GenEvent.Reading(0))
             CrashReport.phase = "lendo a conversa (${req.messages.sumOf { it.content.length }} caracteres)"
             try {
@@ -62,9 +64,9 @@ class LlamaCppEngine(nativeLibDir: String, safeCpu: Boolean = false) : LlmEngine
                 } finally { progress.cancelAndJoin() }
                 when (rc) {
                     0 -> Unit
-                    3 -> throw EngineException("Esta mensagem é longa demais para esta IA. Divida em partes menores.")
+                    3 -> return@launch fail("Esta mensagem é longa demais para esta IA. Divida em partes menores.")
                     4 -> { channel.close(); return@launch } // the collector is already gone
-                    else -> throw EngineException("A IA não conseguiu ler a mensagem. Tente enviar de novo.")
+                    else -> return@launch fail("A IA não conseguiu ler a mensagem. Tente enviar de novo.")
                 }
                 var n = 0
                 val t0 = System.nanoTime()
@@ -79,7 +81,7 @@ class LlamaCppEngine(nativeLibDir: String, safeCpu: Boolean = false) : LlmEngine
                     0 -> FinishReason.END
                     1 -> FinishReason.LENGTH
                     2 -> { channel.close(); return@launch }
-                    else -> throw EngineException("A IA parou por um erro. Toque em Refazer para tentar de novo.")
+                    else -> return@launch fail("A IA parou por um erro. Toque em Refazer para tentar de novo.")
                 }
                 val secs = (System.nanoTime() - t0) / 1e9
                 send(GenEvent.Done(reason, n, if (secs > 0) n / secs else 0.0))
