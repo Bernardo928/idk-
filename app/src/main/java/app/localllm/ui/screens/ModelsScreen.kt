@@ -107,7 +107,7 @@ internal fun ModelsBody(
                     spec, pick, isBest = pick != null && pick.file == best?.file, advanced = advanced,
                     fits = pick == null || vm.fits(spec, pick), advice = pick?.let { fitAdvice(vm, spec, phones) },
                     inst = inst, inUse = inst != null && inUse(inst), state = state,
-                    onInstall = { q -> startInstall(spec, q) }, onCancel = { vm.cancel(spec.id) },
+                    onInstall = { q -> startInstall(spec, q) }, onCancel = { vm.cancel(spec.id) }, onGiveUp = { vm.giveUp(spec.id) },
                     onChat = { inst?.let { vm.use(it.id) }; openChat() }, onUse = { inst?.let { vm.use(it.id) } },
                     onDelete = { toDelete = inst }, onTerminal = { openTerminal(spec.id) },
                 )
@@ -152,6 +152,7 @@ internal fun ModelsBody(
     }
 
     AskMobileData(vm)
+    AskCancelDownload(vm)
 
     toDelete?.let { m ->
         AppAlert(
@@ -183,6 +184,21 @@ internal fun AskMobileData(vm: ModelsViewModel) {
     )
 }
 
+/** The question before a cancel throws away what was already downloaded. */
+@Composable
+internal fun AskCancelDownload(vm: ModelsViewModel) {
+    if (vm.confirmCancel.value == null) return
+    AppAlert(
+        title = "Cancelar o download?",
+        message = "O que já foi baixado será apagado.",
+        actions = listOf(
+            AlertAction("Continuar baixando", bold = true) { vm.resolveCancel(false) },
+            AlertAction("Cancelar download", destructive = true) { vm.resolveCancel(true) },
+        ),
+        onDismiss = { vm.resolveCancel(false) },
+    )
+}
+
 internal fun QuantFile.friendly() = quant?.friendly ?: type
 
 /** Says in words that [spec] does not fit and what does: another version, or the other AI. */
@@ -208,6 +224,7 @@ private fun ModelCard(
     state: Flow<DownloadState>,
     onInstall: (QuantFile) -> Unit,
     onCancel: () -> Unit,
+    onGiveUp: () -> Unit,
     onChat: () -> Unit,
     onUse: () -> Unit,
     onDelete: () -> Unit,
@@ -255,6 +272,7 @@ private fun ModelCard(
         }
         Column(Modifier.padding(start = Dim.l, end = Dim.l, bottom = Dim.l, top = Dim.xs)) {
             val s = st
+            val failed = s as? DownloadState.Failed
             when {
                 s is DownloadState.Running -> Progress(spec.name, s, onCancel)
                 s is DownloadState.Waiting -> {
@@ -262,12 +280,17 @@ private fun ModelCard(
                     Spacer(Modifier.height(Dim.s))
                     TintedButton("Cancelar", onCancel, Modifier.fillMaxWidth())
                 }
-                s is DownloadState.Failed && pick != null -> {
-                    StatusLine(Icons.Rounded.ErrorOutline, s.message)
+                failed != null && inst == null && pick != null -> {
+                    StatusLine(Icons.Rounded.ErrorOutline, failed.message)
                     Spacer(Modifier.height(Dim.m))
-                    FilledButton("Tentar de novo", { onInstall(pick) }, Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(Dim.s)) {
+                        FilledButton("Tentar de novo", { onInstall(pick) }, Modifier.weight(1f))
+                        TintedButton("Desistir", onGiveUp, Modifier.weight(1f))
+                    }
                 }
                 inst != null -> {
+                    // A failed change of version: say so, and keep what is installed usable.
+                    if (failed != null) { StatusLine(Icons.Rounded.ErrorOutline, failed.message); Spacer(Modifier.height(Dim.m)) }
                     StatusLine(
                         Icons.Rounded.CheckCircle,
                         "Instalada neste celular" + if (installedSame) "" else ", versão ${inst.quant.friendly()}",
@@ -278,6 +301,7 @@ private fun ModelCard(
                         if (!installedSame && pick != null) TintedButton(
                             "Trocar para a versão ${pick.friendly()}", { onInstall(pick) },
                         )
+                        if (failed != null) TintedButton("Desistir", onGiveUp)
                     }
                 }
                 else -> FilledButton("Instalar?", { pick?.let(onInstall) }, Modifier.fillMaxWidth(), enabled = pick != null && (fits || advanced))

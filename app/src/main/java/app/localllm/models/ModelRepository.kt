@@ -6,9 +6,12 @@ import androidx.work.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.util.UUID
+import kotlin.math.max
 
 @Serializable
 data class InstalledModel(val spec: ModelSpec, val quant: QuantFile) {
@@ -69,16 +72,26 @@ class ModelRepository(private val context: Context) {
     /** Free bytes where models are stored. */
     fun freeBytes(): Long = DownloadTuning.freeBytes(root)
 
-    /** Bytes of [q] already on disk from an earlier, unfinished download. */
-    fun downloadedBytes(q: QuantFile): Long = root.listFiles().orEmpty().maxOfOrNull { dir ->
+    /** Bytes of [q] saved in [dir] by an earlier, unfinished download; with [reserved], what the file holds on disk if more. */
+    private fun partialIn(dir: File, q: QuantFile, reserved: Boolean): Long {
         val part = File(dir, q.file + ".part")
         val chunks = File(dir, q.file + ".chunks")
-        when {
-            !part.exists() -> 0L
+        val saved = when {
+            !part.exists() -> return 0L
             chunks.exists() -> chunksDoneBytes(runCatching { chunks.readText() }.getOrDefault(""), part.length(), DownloadTuning.chunk)
             else -> part.length()
         }
-    } ?: 0L
+        return if (reserved) max(saved, DownloadTuning.allocated(part)) else saved
+    }
+
+    /** Bytes of [q] already on disk from an earlier, unfinished download. A reserved file counts whole: its space is taken. */
+    fun downloadedBytes(q: QuantFile): Long = root.listFiles().orEmpty().maxOfOrNull { partialIn(it, q, reserved = true) } ?: 0L
+
+    /** Bytes already downloaded by the unfinished download of [id]; 0 when there is none. */
+    fun partialBytes(id: String): Long = runCatching {
+        val q = CatalogParser.json.decodeFromString(InstalledModel.serializer(), File(dirOf(id), "pending.json").readText()).quant
+        partialIn(dirOf(id), q, reserved = false)
+    }.getOrDefault(0L)
 
     fun download(spec: ModelSpec, quant: QuantFile, requireUnmetered: Boolean) {
         dirOf(spec.id).mkdirs()
@@ -103,8 +116,24 @@ class ModelRepository(private val context: Context) {
 
     fun cancel(id: String) = wm.cancelUniqueWork(workName(id))
 
+    // Failed works the person gave up on: WorkManager keeps them, the screens must not show them.
+    private val dismissed = MutableStateFlow(emptySet<UUID>())
+
+    /**
+     * Stops the download of [id] (if any), forgets a failure and deletes what was downloaded so far. The worker
+     * may still be winding down: it deletes again when it sees pending.json gone (see DownloadWorker).
+     */
+    suspend fun giveUp(id: String) = withContext(Dispatchers.IO) {
+        wm.cancelUniqueWork(workName(id)).await()
+        wm.getWorkInfosForUniqueWork(workName(id)).get().filter { it.state == WorkInfo.State.FAILED }
+            .forEach { f -> dismissed.update { it + f.id } }
+        dirOf(id).listFiles()?.filter { it.name == "pending.json" || it.name.endsWith(".part") || it.name.endsWith(".chunks") }
+            ?.forEach { it.delete() }
+        dirOf(id).delete() // only succeeds when empty
+    }
+
     fun downloadState(id: String): Flow<DownloadState> =
-        combine(wm.getWorkInfosForUniqueWorkFlow(workName(id)), network) { infos, net ->
+        combine(wm.getWorkInfosForUniqueWorkFlow(workName(id)), network, dismissed) { infos, net, gone ->
             val info = infos.firstOrNull() ?: return@combine DownloadState.Idle
             when (info.state) {
                 WorkInfo.State.RUNNING -> DownloadState.Running(
@@ -114,10 +143,12 @@ class ModelRepository(private val context: Context) {
                 )
                 WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED ->
                     DownloadState.Waiting(waitReason(net, TAG_WIFI_ONLY in info.tags, info.runAttemptCount))
-                WorkInfo.State.FAILED -> DownloadState.Failed(
+                WorkInfo.State.FAILED -> if (info.id in gone) DownloadState.Idle else DownloadState.Failed(
                     info.outputData.getString(DownloadWorker.KEY_ERROR) ?: DownloadError.SERVER.text()
                 )
-                WorkInfo.State.SUCCEEDED -> { refresh(); DownloadState.Done }
+                // WorkManager keeps a finished job: after the AI was deleted it is not "almost ready" any more.
+                WorkInfo.State.SUCCEEDED ->
+                    if (File(dirOf(id), "model.json").exists()) { refresh(); DownloadState.Done } else DownloadState.Idle
                 WorkInfo.State.CANCELLED -> DownloadState.Idle
             }
         }.distinctUntilChanged()

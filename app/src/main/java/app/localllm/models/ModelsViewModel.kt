@@ -66,7 +66,22 @@ class ModelsViewModel(app: Application) : AndroidViewModel(app) {
         repo.download(p.spec, p.quant, requireUnmetered = !useMobileData)
     }
 
-    fun cancel(id: String) = repo.cancel(id)
+    /** The download the person asked to cancel while something was already downloaded: waits for the answer. */
+    val confirmCancel = mutableStateOf<String?>(null)
+
+    /** Cancels at once when nothing was downloaded yet; otherwise asks first (the answer comes to [resolveCancel]). */
+    fun cancel(id: String) {
+        if (repo.partialBytes(id) > 0) confirmCancel.value = id else giveUp(id)
+    }
+
+    fun resolveCancel(really: Boolean) {
+        val id = confirmCancel.value ?: return
+        confirmCancel.value = null
+        if (really) giveUp(id)
+    }
+
+    /** Stops the download, forgets a failure and deletes the parts already downloaded. */
+    fun giveUp(id: String) { viewModelScope.launch { repo.giveUp(id) } }
 
     fun delete(id: String) = viewModelScope.launch {
         a.engines.unload()

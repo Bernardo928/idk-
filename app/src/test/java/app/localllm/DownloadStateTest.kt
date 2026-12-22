@@ -5,6 +5,7 @@ import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.workDataOf
 import app.localllm.models.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -152,6 +153,11 @@ class DownloadStateTest {
         assertEquals(DownloadError.GONE, errorForHttp(404))
         assertEquals(DownloadError.GONE, errorForHttp(410))
         assertEquals(DownloadError.SERVER, errorForHttp(503))
+        assertEquals(DownloadError.SERVER, errorForHttp(408)) // busy, not gone: tried again
+        assertEquals(DownloadError.SERVER, errorForHttp(429))
+        assertEquals(DownloadError.LOGIN, errorForHttp(401))
+        assertEquals(DownloadError.LOGIN, errorForHttp(403))
+        assertEquals("O dono desta IA pede cadastro no site para baixar. Escolha outra IA.", DownloadError.LOGIN.text())
         assertEquals(DownloadError.NO_INTERNET, errorFor(java.net.UnknownHostException("x")))
         assertEquals(DownloadError.NO_SPACE, errorFor(java.io.IOException("write failed: ENOSPC (No space left on device)")))
         assertEquals(DownloadError.NO_SPACE, errorFor(RuntimeException(java.io.IOException("No space left on device"))))
@@ -294,6 +300,10 @@ class DownloadStateTest {
     private class Server(val data: ByteArray) {
         @Volatile var status = 0                 // forced status for every request (0 = normal)
         @Volatile var ranges = true              // false: ignores Range and always sends everything
+        @Volatile var probeStatus = 0            // forced status for the first request only (Range: bytes=0-0)
+        @Volatile var etag: String? = null       // sent as x-linked-etag, like Hugging Face does
+        @Volatile var redirect = false           // "/f.gguf" answers 302 to "/real"
+        @Volatile var onBody: (() -> Unit)? = null // called for every request after the first one (the probe)
         // piece index -> how many requests starting inside that piece still get a body cut short
         val cuts = java.util.concurrent.ConcurrentHashMap<Int, Int>()
         val requests = CopyOnWriteArrayList<String>()
@@ -312,7 +322,7 @@ class DownloadStateTest {
 
         private fun serve(c: Socket) {
             val input = c.getInputStream().bufferedReader(Charsets.ISO_8859_1)
-            input.readLine() ?: return
+            val path = input.readLine()?.split(' ')?.getOrNull(1) ?: return
             var range: String? = null
             while (true) {
                 val line = input.readLine() ?: return
@@ -322,7 +332,12 @@ class DownloadStateTest {
             requests += range ?: "full"
             val out = c.getOutputStream().buffered()
             fun head(status: String, vararg headers: String) =
-                out.write((listOf("HTTP/1.1 $status") + headers + listOf("Connection: close", "", "")).joinToString("\r\n").toByteArray())
+                out.write((listOf("HTTP/1.1 $status") + headers + listOfNotNull(etag?.let { "x-linked-etag: \"$it\"" }) + listOf("Connection: close", "", "")).joinToString("\r\n").toByteArray())
+            if (range != "bytes=0-0") onBody?.invoke()
+            if (redirect && path == "/f.gguf") {
+                head("302 Found", "Location: http://127.0.0.1:${socket.localPort}/real", "Content-Length: 0"); out.flush(); return
+            }
+            if (range == "bytes=0-0" && probeStatus != 0) { head("$probeStatus Error", "Content-Length: 0"); out.flush(); return }
             if (status != 0) { head("$status Error", "Content-Length: 0"); out.flush(); return }
             val m = if (ranges) Regex("bytes=(\\d+)-(\\d*)").matchEntire(range ?: "") else null
             if (m == null) {
@@ -330,6 +345,7 @@ class DownloadStateTest {
                 out.write(data)
             } else {
                 val a = m.groupValues[1].toInt()
+                if (a >= data.size) { head("416 Range Not Satisfiable", "Content-Range: bytes */${data.size}", "Content-Length: 0"); out.flush(); return }
                 val b = m.groupValues[2].toIntOrNull() ?: (data.size - 1)
                 head("206 Partial Content", "Content-Range: bytes $a-$b/${data.size}", "Content-Length: ${b - a + 1}")
                 val piece = a / (64 * 1024)
@@ -348,6 +364,7 @@ class DownloadStateTest {
 
     private lateinit var server: Server
     private val saved = Triple(DownloadTuning.chunk, DownloadTuning.parallelMin, DownloadTuning.retryDelayMs)
+    private val savedSpace = Pair(DownloadTuning.reserve, DownloadTuning.allocated)
 
     @Before fun smallPieces() {
         // WorkManager is a process-wide singleton: forget what earlier tests queued.
@@ -361,6 +378,8 @@ class DownloadStateTest {
     @After fun restore() {
         DownloadTuning.chunk = saved.first; DownloadTuning.parallelMin = saved.second; DownloadTuning.retryDelayMs = saved.third
         DownloadTuning.freeBytes = { it.usableSpace }
+        DownloadTuning.reserve = savedSpace.first; DownloadTuning.allocated = savedSpace.second
+        DownloadTuning.httpsOnlyRedirects = true
         if (::server.isInitialized) server.stop()
     }
 
@@ -470,4 +489,261 @@ class DownloadStateTest {
         assertTrue(run(w) is ListenableWorker.Result.Failure)
         assertEquals("GGUFold", File(dir, "old-Q2.gguf").readText())
     }
+
+    // ---- checking the file, ranges, space ----
+
+    private val hex = "ab".repeat(32)
+
+    private fun sha(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+
+    @Test fun shaComesFromTheOllamaAddressOrTheHuggingFaceHeader() {
+        assertEquals(hex, shaFromUrl("https://registry.ollama.ai/v2/library/qwen3/blobs/sha256:$hex"))
+        assertEquals(hex, shaFromUrl("https://registry.ollama.ai/blobs/sha256-${hex.uppercase()}"))
+        assertNull(shaFromUrl("https://huggingface.co/a/b/resolve/main/x.gguf"))
+        assertNull(shaFromUrl("https://x/sha256:${hex}0")) // 65 digits: not a SHA-256
+        assertEquals(hex, shaFromEtag("\"$hex\""))
+        assertNull(shaFromEtag("\"5d41402abc4b2a76b9719d911017c592\"")) // an md5-style etag is no SHA-256
+        assertNull(shaFromEtag(null))
+        assertEquals(sha("abc".toByteArray()), runBlocking { File.createTempFile("abc", ".bin").apply { writeText("abc") }.let { sha256Hex(it) } })
+    }
+
+    @Test fun searchIdsKeepTheOwnerAndNeverStartWithADot() {
+        val f = HubFile("M-Q4_K_M", "M-Q4_K_M.gguf", 1, "u")
+        val a = Hub.toSpec(HubModel(HubSource.HF, "alice/M-GGUF"), f).first.id
+        val b = Hub.toSpec(HubModel(HubSource.HF, "bob/M-GGUF"), f).first.id
+        assertNotEquals(a, b)
+        assertTrue(a, a.startsWith("alice-"))
+        listOf("..", ".", ".hidden").forEach { owner ->
+            val id = Hub.toSpec(HubModel(HubSource.HF, "$owner/M"), HubFile("..", "...gguf", 1, "u")).first.id
+            assertTrue(id, id.isNotEmpty() && !id.startsWith(".") && id != "." && id != "..")
+        }
+    }
+
+    @Test fun busyOrBrokenAnswerToTheFirstRequestRetriesAndKeepsWhatWasDownloaded() {
+        listOf(408, 429, 503).forEach { code ->
+            server = Server(content(500_000)).also { it.probeStatus = code }
+            val (w, dir) = worker(server.url, 500_000)
+            File(dir, "$file.part").writeBytes(server.data) // a full-size file with every piece saved
+            File(dir, "$file.chunks").writeText("1".repeat(8))
+            assertTrue("$code", run(w) is ListenableWorker.Result.Retry)
+            assertEquals("$code", 500_000L, File(dir, "$file.part").length())
+            assertEquals("$code", "1".repeat(8), File(dir, "$file.chunks").readText())
+            server.stop()
+        }
+    }
+
+    @Test fun accountRequiredSaysSoAndDoesNotRetry() {
+        listOf(401, 403).forEach { code ->
+            server = Server(content(500_000)).also { it.status = code }
+            val (w, _) = worker(server.url, 500_000)
+            val r = run(w)
+            assertTrue("$code: $r", r is ListenableWorker.Result.Failure)
+            assertEquals(DownloadError.LOGIN.text(), message(r))
+            server.stop()
+        }
+    }
+
+    @Test fun busyAnswerToAPieceIsTriedAgainNotGone() {
+        assertEquals(DownloadError.SERVER, errorForHttp(429))
+        server = Server(content(50_000)).also { it.ranges = false; it.status = 429 }
+        val (w, _) = worker(server.url, 50_000)
+        assertTrue(run(w) is ListenableWorker.Result.Retry)
+    }
+
+    @Test fun rightShaInTheHeaderInstalls() {
+        server = Server(content(500_000)).also { it.etag = sha(it.data) }
+        val (w, dir) = worker(server.url, 500_000)
+        assertTrue(run(w) is ListenableWorker.Result.Success)
+        assertArrayEquals(server.data, File(dir, file).readBytes())
+    }
+
+    @Test fun wrongShaIsCorruptAndCleaned() {
+        server = Server(content(500_000)).also { it.etag = hex }
+        val (w, dir) = worker(server.url, 500_000)
+        assertEquals(DownloadError.CORRUPT.text(), message(run(w)))
+        assertEquals(emptyList<String>(), dir.list()!!.filter { it != "pending.json" })
+    }
+
+    @Test fun wrongShaIsCaughtOnTheSingleStreamToo() {
+        server = Server(content(50_000)).also { it.ranges = false; it.etag = hex }
+        val (w, dir) = worker(server.url, 50_000)
+        assertEquals(DownloadError.CORRUPT.text(), message(run(w)))
+        assertFalse(File(dir, file).exists())
+    }
+
+    @Test fun shaInTheAddressIsChecked() {
+        server = Server(content(500_000))
+        val (w, _) = worker(server.url + "/blobs/sha256:$hex", 500_000)
+        assertEquals(DownloadError.CORRUPT.text(), message(run(w)))
+        val (w2, _) = worker(server.url + "/blobs/sha256-${sha(server.data)}", 500_000)
+        assertTrue(run(w2) is ListenableWorker.Result.Success)
+    }
+
+    @Test fun shaOnTheFirstRedirectIsFoundAndUsed() {
+        DownloadTuning.httpsOnlyRedirects = false // the local server speaks http
+        server = Server(content(500_000)).also { it.redirect = true; it.etag = hex }
+        val (w, _) = worker(server.url, 500_000)
+        assertEquals(DownloadError.CORRUPT.text(), message(run(w)))
+        server.etag = sha(server.data)
+        val (w2, dir) = worker(server.url, 500_000)
+        assertTrue(run(w2) is ListenableWorker.Result.Success)
+        assertArrayEquals(server.data, File(dir, file).readBytes())
+    }
+
+    @Test fun aRedirectThatLeavesHttpsIsNotFollowed() {
+        server = Server(content(500_000)).also { it.redirect = true }
+        val (w, _) = worker(server.url, 500_000) // http to http: refused while only https is allowed
+        val r = run(w)
+        assertTrue(r.toString(), r is ListenableWorker.Result.Failure)
+        assertEquals(DownloadError.SERVER.text(), message(r))
+        assertTrue(server.requests.none { it.startsWith("bytes=") && it != "bytes=0-0" })
+    }
+
+    @Test fun singleStreamNeverContinuesAFileThatHasPieces() {
+        server = Server(content(500_000)).also { it.ranges = false }
+        val (w, dir) = worker(server.url, 500_000)
+        File(dir, "$file.part").writeBytes(ByteArray(500_000)) // full length, holes: not a stream to continue
+        File(dir, "$file.chunks").writeText("11000000")
+        assertTrue(run(w) is ListenableWorker.Result.Success)
+        assertArrayEquals(server.data, File(dir, file).readBytes())
+        assertFalse(server.requests.toString(), "bytes=500000-" in server.requests)
+    }
+
+    @Test fun roomIsReservedForTheWholeFile() {
+        var reserved = 0L
+        DownloadTuning.reserve = { _, n -> reserved = n }
+        server = Server(content(500_000))
+        val (w, _) = worker(server.url, 500_000)
+        assertTrue(run(w) is ListenableWorker.Result.Success)
+        assertEquals(500_000L, reserved)
+    }
+
+    @Test fun reservationRefusedForLackOfRoomStopsWithTheMessage() {
+        DownloadTuning.reserve = { _, _ -> throw java.io.IOException("posix_fallocate failed: ENOSPC (No space left on device)") }
+        server = Server(content(500_000))
+        val (w, dir) = worker(server.url, 500_000)
+        val r = run(w)
+        assertTrue(r.toString(), r is ListenableWorker.Result.Failure)
+        assertTrue(message(r)!!.contains("espaço") || message(r)!!.startsWith("Faltam"))
+        assertEquals("no piece was fetched", emptyList<String>(), server.requests.filter { it != "bytes=0-0" })
+        assertFalse(File(dir, file).exists())
+    }
+
+    @Test fun reservationThatTheFileSystemCannotDoIsIgnored() {
+        DownloadTuning.reserve = { _, _ -> throw java.io.IOException("posix_fallocate failed: EOPNOTSUPP (Operation not supported)") }
+        server = Server(content(500_000))
+        val (w, _) = worker(server.url, 500_000)
+        assertTrue(run(w) is ListenableWorker.Result.Success)
+    }
+
+    @Test fun resumingAReservedFileDoesNotAskForRoomItAlreadyHolds() {
+        DownloadTuning.allocated = { it.length() } // as the real file system reports a reserved file
+        server = Server(content(500_000))
+        server.cuts[3] = Int.MAX_VALUE
+        val (w, _) = worker(server.url, 500_000)
+        assertTrue(run(w) is ListenableWorker.Result.Retry)
+        server.cuts.clear()
+        DownloadTuning.freeBytes = { SPACE_MARGIN } // nothing free beyond the margin: only the held room can pay for the rest
+        assertTrue(run(w) is ListenableWorker.Result.Success)
+    }
+
+    @Test fun roomHeldByAReservedFileCountsAsDownloaded() {
+        val ctx = ApplicationProvider.getApplicationContext<LocalLlmApp>()
+        val repo = ModelRepository(ctx)
+        val dir = repo.dirOf("held").apply { deleteRecursively(); mkdirs() }
+        try {
+            DownloadTuning.allocated = { it.length() }
+            allocate(File(dir, "x.gguf.part"), 25)
+            File(dir, "x.gguf.chunks").writeText("000")
+            val q = QuantFile("Q4_0", "x.gguf", 25)
+            assertEquals(25L, repo.downloadedBytes(q)) // room is taken even with no piece finished
+            assertEquals(0L, repo.partialBytes("held")) // but nothing was downloaded: no need to ask before cancelling
+        } finally { dir.deleteRecursively() }
+    }
+
+    // ---- giving up ----
+
+    @Test fun workerThatSeesTheDownloadGivenUpDeletesTheParts() {
+        server = Server(content(500_000))
+        server.cuts[3] = Int.MAX_VALUE // ends with a retry, parts left behind...
+        val (w, dir) = worker(server.url, 500_000)
+        server.onBody = { File(dir, "pending.json").delete() } // ...but the person gave up meanwhile
+        assertTrue(run(w) is ListenableWorker.Result.Retry)
+        assertEquals(emptyList<String>(), dir.list()!!.toList())
+    }
+
+    @Test fun giveUpDeletesPartsButKeepsTheInstalledModel() {
+        val repo = ModelRepository(ApplicationProvider.getApplicationContext<LocalLlmApp>())
+        val dir = repo.dirOf("gu").apply { deleteRecursively(); mkdirs() }
+        listOf("old.gguf", "model.json", "new.gguf.part", "new.gguf.chunks", "pending.json").forEach { File(dir, it).writeText("x") }
+        runBlocking { repo.giveUp("gu") }
+        assertEquals(listOf("model.json", "old.gguf"), dir.list()!!.sorted())
+        File(dir, "model.json").delete(); File(dir, "old.gguf").delete()
+        runBlocking { repo.giveUp("gu") }
+        assertFalse("an empty folder goes too", dir.exists())
+    }
+
+    // ---- what the screens are told ----
+
+    private fun finished(repo: ModelRepository, id: String, fail: Boolean = false): DownloadState {
+        val wm = androidx.work.WorkManager.getInstance(ApplicationProvider.getApplicationContext<LocalLlmApp>())
+        wm.enqueueUniqueWork(
+            ModelRepository.workName(id), androidx.work.ExistingWorkPolicy.REPLACE,
+            androidx.work.OneTimeWorkRequestBuilder<QuickWorker>().setInputData(workDataOf("fail" to fail)).build(),
+        ).result.get()
+        // The job reports back through the main thread: let it.
+        val end = System.currentTimeMillis() + 15_000
+        while (wm.getWorkInfosForUniqueWork(ModelRepository.workName(id)).get().any { !it.state.isFinished } && System.currentTimeMillis() < end) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(20)
+        }
+        return runBlocking { kotlinx.coroutines.withTimeout(5_000) { repo.downloadState(id).first() } }
+    }
+
+    @Test fun aFinishedJobOfADeletedAiIsNotAlmostReady() {
+        val repo = ModelRepository(ApplicationProvider.getApplicationContext<LocalLlmApp>())
+        repo.dirOf("ghost").deleteRecursively()
+        assertEquals(DownloadState.Idle, finished(repo, "ghost"))
+    }
+
+    @Test fun aFinishedJobOfAnInstalledAiIsDone() {
+        val repo = ModelRepository(ApplicationProvider.getApplicationContext<LocalLlmApp>())
+        val dir = repo.dirOf("here").apply { deleteRecursively(); mkdirs() }
+        File(dir, "model.json").writeText("{}")
+        try { assertEquals(DownloadState.Done, finished(repo, "here")) } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun aFailureGoesAwayWhenThePersonGivesUp() {
+        val repo = ModelRepository(ApplicationProvider.getApplicationContext<LocalLlmApp>())
+        assertTrue(finished(repo, "sad", fail = true) is DownloadState.Failed)
+        runBlocking { repo.giveUp("sad") }
+        assertEquals(DownloadState.Idle, runBlocking { repo.downloadState("sad").first() })
+    }
+
+    // ---- notification ----
+
+    private fun notified(): List<Pair<String?, String?>> {
+        val nm = ApplicationProvider.getApplicationContext<LocalLlmApp>().getSystemService(android.app.NotificationManager::class.java)
+        return org.robolectric.Shadows.shadowOf(nm).allNotifications.map {
+            it.extras.getString(android.app.Notification.EXTRA_TITLE) to it.extras.getString(android.app.Notification.EXTRA_TEXT)
+        }
+    }
+
+    @Test fun aDownloadThatFailsForGoodSaysSoInANotification() {
+        server = Server(content(500_000)).also { it.status = 404 }
+        val (w, _) = worker(server.url, 500_000)
+        assertTrue(run(w) is ListenableWorker.Result.Failure)
+        assertTrue(notified().toString(), ("Não foi possível baixar" to "Servidor") in notified())
+    }
+
+    @Test fun aDownloadThatWillBeTriedAgainStaysQuiet() {
+        server = Server(content(500_000)).also { it.probeStatus = 503 }
+        val (w, _) = worker(server.url, 500_000)
+        assertTrue(run(w) is ListenableWorker.Result.Retry)
+        assertTrue(notified().toString(), notified().none { it.first == "Não foi possível baixar" })
+    }
+}
+
+/** Finishes at once, as a download that succeeded or failed: lets the state tests have a job WorkManager keeps. */
+class QuickWorker(c: android.content.Context, p: androidx.work.WorkerParameters) : androidx.work.Worker(c, p) {
+    override fun doWork() = if (inputData.getBoolean("fail", false)) Result.failure() else Result.success()
 }
