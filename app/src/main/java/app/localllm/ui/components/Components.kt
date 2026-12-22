@@ -1,7 +1,9 @@
 package app.localllm.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -24,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -33,6 +36,15 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import app.localllm.ui.theme.Contrast
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -166,6 +178,10 @@ fun IconTile(icon: ImageVector, tint: Color, size: Int = 32) {
     ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size((size * 0.58).dp)) }
 }
 
+/**
+ * Settings row: icon, title and subtitle on the left, [trailing] on the right. Text wraps instead of
+ * being cut. A long trailing value (more than 45% of the width) moves to its own line under the text.
+ */
 @Composable
 fun SettingRow(
     title: String,
@@ -176,51 +192,95 @@ fun SettingRow(
     trailing: @Composable () -> Unit = {},
 ) {
     val p = LocalPalette.current
-    Row(
-        Modifier
+    val lead = if (icon != null) 32.dp + Dim.m else 0.dp
+    Layout(
+        content = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) { IconTile(icon, iconTint); Spacer(Modifier.width(Dim.m)) }
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = Type.body.copy(fontWeight = FontWeight.Medium), color = p.label)
+                    if (subtitle != null) Text(subtitle, style = Type.footnote, color = p.label2)
+                }
+            }
+            Box { trailing() }
+        },
+        modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = Dim.l, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) { IconTile(icon, iconTint); Spacer(Modifier.width(Dim.m)) }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = Type.body.copy(fontWeight = FontWeight.Medium), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, style = Type.footnote, color = p.label2)
+    ) { measurables, c ->
+        val width = c.maxWidth
+        val gap = Dim.s.roundToPx()
+        val (text, side) = measurables
+        val sideWanted = side.maxIntrinsicWidth(Int.MAX_VALUE)
+        val stacked = sideWanted > width * 0.45f
+        val sideP: Placeable
+        val textP: Placeable
+        val h: Int
+        if (stacked) {
+            textP = text.measure(Constraints(maxWidth = width))
+            sideP = side.measure(Constraints(maxWidth = (width - lead.roundToPx()).coerceAtLeast(0)))
+            h = textP.height + (if (sideP.height > 0) gap + sideP.height else 0)
+        } else {
+            sideP = side.measure(Constraints(maxWidth = width))
+            textP = text.measure(Constraints(maxWidth = (width - sideP.width - gap).coerceAtLeast(0)))
+            h = maxOf(textP.height, sideP.height)
         }
-        Spacer(Modifier.width(Dim.s))
-        trailing()
+        val total = maxOf(h, c.minHeight)
+        layout(width, total) {
+            if (stacked) {
+                val top = (total - h) / 2
+                textP.place(0, top)
+                sideP.place(lead.roundToPx(), top + textP.height + gap)
+            } else {
+                textP.place(0, (total - textP.height) / 2)
+                sideP.place(width - sideP.width, (total - sideP.height) / 2)
+            }
+        }
     }
 }
 
-/** Segmented control: faint track, selected segment raised. */
+/**
+ * Segmented control: faint track, selected segment raised. When a label would not fit its segment
+ * (big system font, narrow screen) the segments stack, one per line, instead of cutting the text.
+ */
 @Composable
 fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(Dim.radiusS)).background(p.fill).padding(3.dp),
-    ) {
-        options.forEach { o ->
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val labels = options.map(label)
+    val widest = remember(labels, density) {
+        labels.maxOfOrNull { measurer.measure(it, Type.subhead.copy(fontWeight = FontWeight.SemiBold), softWrap = false, maxLines = 1).size.width } ?: 0
+    }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val inner = with(density) { (constraints.maxWidth - 6.dp.toPx()) / options.size.coerceAtLeast(1) - 2 * Dim.s.toPx() }
+        val fits = widest <= inner
+        val track = Modifier.fillMaxWidth().clip(RoundedCornerShape(Dim.radiusS)).background(p.fill).padding(3.dp)
+        @Composable
+        fun Segment(o: T, text: String, m: Modifier) {
             val sel = o == selected
             val shape = RoundedCornerShape(10.dp)
             Box(
-                Modifier
-                    .weight(1f)
-                    .heightIn(min = 38.dp)
+                m
+                    .heightIn(min = Dim.touch)
                     .clip(shape)
                     .then(if (sel) Modifier.background(p.fillActive, shape).border(1.dp, Brush.verticalGradient(listOf(p.borderTop, Color.Transparent)), shape) else Modifier)
-                    .clickable(role = Role.Tab) { onSelect(o) }
-                    .semantics { if (sel) stateDescription = "selecionado" },
+                    .selectable(selected = sel, role = Role.Tab) { onSelect(o) }
+                    .semantics { if (sel) stateDescription = "selecionado" }
+                    .padding(horizontal = Dim.s, vertical = Dim.xs),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    label(o), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    text, textAlign = TextAlign.Center,
                     style = Type.subhead.copy(fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium),
                     color = if (sel) p.label else p.label2,
                 )
             }
         }
+        if (fits) Row(track) { options.forEachIndexed { i, o -> Segment(o, labels[i], Modifier.weight(1f)) } }
+        else Column(track, verticalArrangement = Arrangement.spacedBy(2.dp)) { options.forEachIndexed { i, o -> Segment(o, labels[i], Modifier.fillMaxWidth()) } }
     }
 }
 
@@ -241,7 +301,7 @@ fun FilledButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
             .padding(horizontal = Dim.xl, vertical = Dim.m),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = Type.headline, color = if (!enabled) p.label3 else if (color != null) Color.White else p.onAccent)
+        Text(text, style = Type.headline, color = if (!enabled) p.label3 else if (color != null) Contrast.readable(color) else p.onAccent)
     }
 }
 
@@ -287,19 +347,22 @@ fun GlassIconButton(icon: ImageVector, description: String, onClick: () -> Unit,
 }
 
 /**
- * The portal: Hellius' one expressive element, a slowly turning conic ring with the app name.
- * Shown only on empty screens. Still in OLED and when motion is reduced.
+ * The portal: Hellius' one expressive element, a turning conic ring with the app name.
+ * Shown only on empty screens. It turns for [SPIN_MS] and then rests; it stays still in OLED and
+ * when the system asks for reduced motion.
  */
 @Composable
 fun Portal(name: String, modifier: Modifier = Modifier, size: Dp = 220.dp) {
     val p = LocalPalette.current
     val ring = listOf(p.label, p.label.copy(alpha = 0.08f), p.label.copy(alpha = 0.5f), p.label)
-    val angle = if (p.motion) {
-        val t = rememberInfiniteTransition(label = "portal")
-        t.animateFloat(0f, 360f, infiniteRepeatable(tween(26_000, easing = LinearEasing), RepeatMode.Restart), label = "spin").value
-    } else 0f
+    val angle = remember { Animatable(0f) }
+    val spins = p.motion
+    LaunchedEffect(spins) {
+        // One slow turn of 26 s, played for its first 6 s and eased to a stop.
+        if (spins) angle.animateTo(360f * SPIN_MS / 26_000f, tween(SPIN_MS, easing = LinearOutSlowInEasing))
+    }
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize().rotate(angle)) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer { rotationZ = angle.value }) {
             val r = this.size.minDimension / 2f
             val w = r * 0.30f
             drawCircle(
@@ -320,6 +383,8 @@ fun Portal(name: String, modifier: Modifier = Modifier, size: Dp = 220.dp) {
         }
     }
 }
+
+const val SPIN_MS = 6_000
 
 /** Single-line text field on a faint pill. [secret] hides the text (API keys). */
 @Composable

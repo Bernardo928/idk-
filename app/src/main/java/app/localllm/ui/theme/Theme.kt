@@ -6,7 +6,10 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import android.provider.Settings
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -75,7 +78,13 @@ fun LocalLlmTheme(palette: Palette, content: @Composable () -> Unit) {
             labelLarge = labelLarge.copy(fontFamily = Inter), titleMedium = titleMedium.copy(fontFamily = Inter),
         )
     }
-    CompositionLocalProvider(LocalPalette provides palette) {
+    // The system "remove animations" setting counts as reduced motion in every theme.
+    val context = LocalContext.current
+    val reduced = remember(context) {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
+    val effective = remember(palette, reduced) { if (reduced && !palette.reduceMotion) palette.copy(reduceMotion = true) else palette }
+    CompositionLocalProvider(LocalPalette provides effective) {
         MaterialTheme(colorScheme = scheme, typography = typography, content = content)
     }
 }
