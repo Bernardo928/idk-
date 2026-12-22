@@ -50,8 +50,10 @@ fun Welcome(models: ModelsViewModel, openModels: () -> Unit) {
         onDownload = { quant?.let { models.install(spec, it) }; askToNotify() },
         onCancel = { models.cancel(spec.id) },
         onOther = openModels,
+        onGiveUp = { models.giveUp(spec.id) },
     )
     AskMobileData(models)
+    AskCancelDownload(models)
 }
 
 /**
@@ -74,6 +76,7 @@ internal fun WelcomeContent(
     onDownload: () -> Unit,
     onCancel: () -> Unit,
     onOther: () -> Unit,
+    onGiveUp: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     Column(
@@ -114,6 +117,7 @@ internal fun WelcomeContent(
             is DownloadState.Failed -> {
                 Notice(Icons.Rounded.ErrorOutline, "Não foi possível baixar", state.message) {
                     TintedButton("Tentar de novo", onDownload, Modifier.padding(top = Dim.s))
+                    LinkButton("Desistir", onGiveUp, Modifier.padding(top = Dim.s))
                 }
                 Other(onOther)
             }

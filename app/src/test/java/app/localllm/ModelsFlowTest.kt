@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollAction
@@ -37,6 +38,7 @@ import app.localllm.models.WaitReason
 import app.localllm.ui.screens.CloudSheet
 import app.localllm.ui.screens.HubSheet
 import app.localllm.ui.screens.ModelsBody
+import app.localllm.ui.screens.WelcomeContent
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -233,6 +235,81 @@ class ModelsFlowTest {
         assertNull(vm.notice.value)
     }
 
+    /** Leaves an unfinished download of [spec] on disk: [done] bytes saved of a 20 MB file. */
+    private fun partial(spec: app.localllm.models.ModelSpec, done: Boolean) {
+        val quant = vm.best(spec) ?: spec.quants.first()
+        val dir = app.models.dirOf(spec.id).apply { mkdirs() }
+        File(dir, "pending.json").writeText(CatalogParser.json.encodeToString(InstalledModel.serializer(), InstalledModel(spec, quant)))
+        java.io.RandomAccessFile(File(dir, quant.file + ".part"), "rw").use { it.setLength(20L shl 20) }
+        File(dir, quant.file + ".chunks").writeText(if (done) "1" else "0")
+    }
+
+    private fun parts(spec: app.localllm.models.ModelSpec) =
+        app.models.dirOf(spec.id).list().orEmpty().filter { it.endsWith(".part") || it.endsWith(".chunks") || it == "pending.json" }
+
+    @Test fun cancelAsksFirstWhenSomethingWasDownloadedAndDeletesOnlyIfConfirmed() {
+        val spec = vm.recommended
+        partial(spec, done = true)
+        states[spec.id] = MutableStateFlow(DownloadState.Running(16L shl 20, 20L shl 20, 1))
+        showScreen()
+        compose.onNodeWithText("Cancelar").performClick()
+        compose.onNodeWithText("Cancelar o download?").assertIsDisplayed()
+        compose.onNodeWithText("O que já foi baixado será apagado.").assertIsDisplayed()
+        compose.onNodeWithText("Continuar baixando").performClick()
+        compose.onAllNodesWithText("Cancelar o download?").assertCountEquals(0)
+        assertEquals(3, parts(spec).size)
+
+        compose.onNodeWithText("Cancelar").performClick()
+        compose.onNodeWithText("Cancelar download").performClick()
+        await { parts(spec).isEmpty() }
+        assertNull(vm.confirmCancel.value)
+    }
+
+    @Test fun cancelWithNothingDownloadedYetDoesNotAsk() {
+        val spec = vm.recommended
+        partial(spec, done = false)
+        states[spec.id] = MutableStateFlow(DownloadState.Running(0, 20L shl 20, 0))
+        showScreen()
+        compose.onNodeWithText("Cancelar").performClick()
+        compose.onAllNodesWithText("Cancelar o download?").assertCountEquals(0)
+        await { parts(spec).isEmpty() }
+    }
+
+    @Test fun failedWithNothingInstalledOffersRetryAndGivingUp() {
+        val spec = vm.recommended
+        partial(spec, done = true)
+        states[spec.id] = flowOf(DownloadState.Failed("Sem internet."))
+        showScreen()
+        compose.onNodeWithText("Tentar de novo").assertIsDisplayed()
+        compose.onNodeWithText("Desistir").performClick()
+        await { parts(spec).isEmpty() }
+        assertNoJargon("falha")
+    }
+
+    @Test fun welcomeFailureCanBeGivenUp() {
+        var gaveUp = 0
+        shots.show {
+            WelcomeContent(
+                "Gemma", "", "2,74 GB", DownloadState.Failed("Sem internet."), null, {}, {}, {}, onGiveUp = { gaveUp++ },
+            )
+        }
+        compose.onNodeWithText("Tentar de novo").assertIsDisplayed()
+        compose.onNodeWithText("Desistir").performClick()
+        assertEquals(1, gaveUp)
+    }
+
+    @Test fun failedChangeOfVersionKeepsWhatIsInstalledUsable() {
+        install(gemma, "Q4_K_M")
+        runBlocking { app.settings.setActiveModel(gemma.id) }
+        states[gemma.id] = flowOf(DownloadState.Failed("O dono desta IA pede cadastro no site para baixar. Escolha outra IA."))
+        showScreen()
+        compose.onNodeWithText("O dono desta IA pede cadastro", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Conversar").assertIsDisplayed()
+        compose.onNodeWithText("Apagar").assertIsDisplayed()
+        compose.onNodeWithText("Instalada neste celular").assertIsDisplayed()
+        compose.onNodeWithText("Desistir").assertIsDisplayed()
+    }
+
     @Test fun noRoomShowsTheNoticeAndClosingClearsIt() {
         DownloadTuning.freeBytes = { 1_000_000_000L }
         showScreen()
@@ -417,6 +494,25 @@ class ModelsFlowTest {
         compose.onNodeWithText("Buscar").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Qwen3-4B-GGUF").fetchSemanticsNodes().isNotEmpty() }
         shots.save("busca_resultado")
+    }
+
+    @Test fun onlyTheWordsAndTheCountAreSpokenAsTheySearchGoes() {
+        advanced()
+        showSearch { _, _ -> listOf(HubModel(HubSource.HF, "a/One"), HubModel(HubSource.HF, "b/Two")) }
+        compose.onNode(hasContentDescription("Nome", substring = true)).performTextInput("x")
+        compose.onNodeWithText("Buscar").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("2 resultados").fetchSemanticsNodes().isNotEmpty() }
+        val live = androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
+        compose.onAllNodes(live).assertCountEquals(1) // the list itself is not announced when a percentage changes
+        compose.onNode(live).assertTextEquals("2 resultados")
+    }
+
+    @Test fun searchCountsOneResultInTheSingular() {
+        advanced()
+        showSearch { _, _ -> listOf(HubModel(HubSource.HF, "a/One")) }
+        compose.onNode(hasContentDescription("Nome", substring = true)).performTextInput("x")
+        compose.onNodeWithText("Buscar").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("1 resultado").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun searchSaysWhenNothingWasFound() {

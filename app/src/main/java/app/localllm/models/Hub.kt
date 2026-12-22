@@ -127,10 +127,11 @@ object Hub {
     /** A spec the downloader and the model list understand. */
     fun toSpec(m: HubModel, f: HubFile): Pair<ModelSpec, QuantFile> {
         val q = f.quant
+        // The owner is part of the id: two owners can publish a file with the same name. Never "." or "..", never a hidden folder.
         val id = when (m.source) {
-            HubSource.HF -> f.file.removeSuffix(".gguf")
+            HubSource.HF -> m.author + "-" + f.file.removeSuffix(".gguf")
             HubSource.OLLAMA -> "ollama-" + f.label
-        }.lowercase().replace(Regex("[^a-z0-9.]+"), "-").trim('-')
+        }.lowercase().replace(Regex("[^a-z0-9.]+"), "-").trim('-', '.').ifEmpty { "ia" }
         val qf = QuantFile(q?.label ?: if (m.source == HubSource.OLLAMA) "Q4_K_M" else "GGUF", f.file, f.sizeBytes, f.url)
         val spec = ModelSpec(
             id = id,

@@ -104,7 +104,9 @@ fun HubSheet(
             }
         }
         Spacer(Modifier.height(Dim.s))
-        Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+        // Only the words that change meaning are announced: a download percentage inside the list must not be.
+        val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+        Column {
             when {
                 loading -> Row(Modifier.fillMaxWidth().padding(Dim.xl), verticalAlignment = Alignment.CenterVertically) {
                     // A spinner that turns forever would keep the screen busy: only while motion is on.
@@ -112,21 +114,25 @@ fun HubSheet(
                         CircularProgressIndicator(Modifier.size(24.dp), color = p.label, strokeWidth = 2.dp, trackColor = p.fill)
                         Spacer(Modifier.width(Dim.m))
                     }
-                    Text("Procurando…", style = Type.body, color = p.label2)
+                    Text("Procurando…", live, style = Type.body, color = p.label2)
                 }
                 problem != null -> {
                     val pr = problem!!
                     Notice(
                         if (pr.offline) Icons.Rounded.CloudOff else Icons.Rounded.ErrorOutline,
                         if (pr.offline) "Sem internet" else "A busca não funcionou", pr.text,
-                        Modifier.padding(horizontal = Dim.l),
+                        Modifier.padding(horizontal = Dim.l).then(live),
                     ) { LinkButton("Tentar de novo", { if (m == null) runSearch() else openModel(m) }) }
                 }
                 m == null -> {
                     val list = results
                     if (list != null && list.isEmpty()) Text(
                         "Nada encontrado para “$searched”. Tente outras palavras ou o nome de uma família de IAs, como qwen ou llama.",
-                        style = Type.body, color = p.label2, modifier = Modifier.padding(Dim.xl),
+                        style = Type.body, color = p.label2, modifier = Modifier.padding(Dim.xl).then(live),
+                    )
+                    if (!list.isNullOrEmpty()) Text(
+                        if (list.size == 1) "1 resultado" else "${list.size} resultados",
+                        style = Type.caption, color = p.label3, modifier = Modifier.padding(horizontal = Dim.xl).then(live),
                     )
                     list?.forEach { r -> HubRow(r) { openModel(r) } }
                 }
