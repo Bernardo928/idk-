@@ -23,6 +23,16 @@ class ModelsViewModel(app: Application) : AndroidViewModel(app) {
     val settings = a.settings.flow.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val confirm = mutableStateOf<PendingInstall?>(null)
 
+    /** A message for the screen to show, e.g. when the phone is too full to install. Null when there is none. */
+    val notice = mutableStateOf<String?>(null)
+
+    /** Gemma 4 E2B when it fits this phone; otherwise the one that fits. */
+    val recommended: ModelSpec
+        get() = recommendedSpec(catalog, device.totalRamBytes, ctx(), settings.value?.liteMode == true)
+
+    /** Bytes the phone still lacks to install [q], counting what is already downloaded; 0 when it fits. */
+    fun missingSpace(q: QuantFile): Long = spaceMissing(q.sizeBytes, repo.downloadedBytes(q), repo.freeBytes())
+
     fun ctx() = device.autoContext(settings.value?.liteMode == true)
 
     fun best(spec: ModelSpec): QuantFile? =
@@ -34,8 +44,15 @@ class ModelsViewModel(app: Application) : AndroidViewModel(app) {
     fun state(id: String) = repo.downloadState(id)
 
     fun install(spec: ModelSpec, quant: QuantFile) {
+        val missing = missingSpace(quant)
+        if (missing > 0) {
+            notice.value = noSpaceMessage(missing)
+            return
+        }
+        notice.value = null
         val saver = settings.value?.dataSaver ?: true
-        when (NetworkPolicy.decide(saver, repo.isMetered())) {
+        // Offline is not "metered": the download is queued and says it waits for internet.
+        when (NetworkPolicy.decide(saver, repo.network.value == NetKind.METERED)) {
             DownloadDecision.ASK_METERED -> confirm.value = PendingInstall(spec, quant)
             DownloadDecision.ALLOWED -> repo.download(spec, quant, NetworkPolicy.requireUnmetered(saver, false))
         }

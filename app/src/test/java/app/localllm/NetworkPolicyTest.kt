@@ -24,4 +24,11 @@ class NetworkPolicyTest {
         assertFalse(NetworkPolicy.requireUnmetered(dataSaver = true, userConfirmedMetered = true))
         assertFalse(NetworkPolicy.requireUnmetered(dataSaver = false, userConfirmedMetered = false))
     }
+
+    @Test fun offlineIsNotMeteredSoNothingIsAsked() {
+        // Offline with the data saver on: queue for Wi-Fi only, without a question that cannot be answered yet.
+        val metered = app.localllm.models.NetKind.NONE == app.localllm.models.NetKind.METERED
+        assertEquals(DownloadDecision.ALLOWED, NetworkPolicy.decide(dataSaver = true, metered = metered))
+        assertTrue(NetworkPolicy.requireUnmetered(dataSaver = true, userConfirmedMetered = false))
+    }
 }

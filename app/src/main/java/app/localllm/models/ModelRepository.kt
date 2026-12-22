@@ -3,6 +3,9 @@ package app.localllm.models
 import android.content.Context
 import android.net.ConnectivityManager
 import androidx.work.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.Serializable
 import java.io.File
@@ -14,10 +17,17 @@ data class InstalledModel(val spec: ModelSpec, val quant: QuantFile) {
 
 sealed interface DownloadState {
     data object Idle : DownloadState
-    data class Running(val done: Long, val total: Long) : DownloadState {
+
+    /** [bytesPerSec] is the average of the last 5 s, 0 until 3 s of measuring. */
+    data class Running(val done: Long, val total: Long, val bytesPerSec: Long) : DownloadState {
         val fraction get() = if (total > 0) done.toFloat() / total else 0f
+
+        /** Null while the speed is unknown. */
+        val secondsLeft: Long?
+            get() = if (bytesPerSec <= 0 || total <= 0) null else (maxOf(total - done, 0) + bytesPerSec - 1) / bytesPerSec
     }
-    data object WaitingWifi : DownloadState
+
+    data class Waiting(val reason: WaitReason) : DownloadState
     data class Failed(val message: String) : DownloadState
     data object Done : DownloadState
 }
@@ -30,6 +40,12 @@ class ModelRepository(private val context: Context) {
     val catalog: Catalog by lazy {
         CatalogParser.parse(context.assets.open("catalog.json").bufferedReader().use { it.readText() })
     }
+
+    // One system callback for every download card on screen.
+    private val watcher = NetworkWatcher(context)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val network: StateFlow<NetKind> =
+        watcher.flow.stateIn(scope, SharingStarted.WhileSubscribed(5_000), watcher.current())
 
     private val _installed = MutableStateFlow(scan())
     val installed: StateFlow<List<InstalledModel>> = _installed.asStateFlow()
@@ -44,9 +60,25 @@ class ModelRepository(private val context: Context) {
         if (!meta.exists()) return@mapNotNull null
         runCatching { CatalogParser.json.decodeFromString(InstalledModel.serializer(), meta.readText()) }
             .getOrNull()?.takeIf { File(dir, it.quant.file).exists() }
+            // Older installs stored the old descriptions: show the catalog's current ones.
+            ?.let { m -> runCatching { catalog.models.firstOrNull { it.id == m.id } }.getOrNull()?.let { m.copy(spec = it) } ?: m }
     }.sortedBy { it.spec.name }
 
     fun isMetered(): Boolean = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+
+    /** Free bytes where models are stored. */
+    fun freeBytes(): Long = DownloadTuning.freeBytes(root)
+
+    /** Bytes of [q] already on disk from an earlier, unfinished download. */
+    fun downloadedBytes(q: QuantFile): Long = root.listFiles().orEmpty().maxOfOrNull { dir ->
+        val part = File(dir, q.file + ".part")
+        val chunks = File(dir, q.file + ".chunks")
+        when {
+            !part.exists() -> 0L
+            chunks.exists() -> chunksDoneBytes(runCatching { chunks.readText() }.getOrDefault(""), part.length(), DownloadTuning.chunk)
+            else -> part.length()
+        }
+    } ?: 0L
 
     fun download(spec: ModelSpec, quant: QuantFile, requireUnmetered: Boolean) {
         dirOf(spec.id).mkdirs()
@@ -55,13 +87,16 @@ class ModelRepository(private val context: Context) {
         )
         val req = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(workDataOf(DownloadWorker.KEY_ID to spec.id, DownloadWorker.KEY_URL to spec.url(quant)))
+            // No storage constraint: a full phone would make the download wait silently. The space is checked
+            // up front instead, with a message.
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(if (requireUnmetered) NetworkType.UNMETERED else NetworkType.CONNECTED)
-                    .setRequiresStorageNotLow(true)
                     .build()
             )
             .addTag(TAG)
+            // Remembered on the work itself so the waiting message can tell "Wi-Fi only" from "any network".
+            .apply { if (requireUnmetered) addTag(TAG_WIFI_ONLY) }
             .build()
         wm.enqueueUniqueWork(workName(spec.id), ExistingWorkPolicy.REPLACE, req)
     }
@@ -69,15 +104,19 @@ class ModelRepository(private val context: Context) {
     fun cancel(id: String) = wm.cancelUniqueWork(workName(id))
 
     fun downloadState(id: String): Flow<DownloadState> =
-        wm.getWorkInfosForUniqueWorkFlow(workName(id)).map { infos ->
-            val info = infos.firstOrNull() ?: return@map DownloadState.Idle
+        combine(wm.getWorkInfosForUniqueWorkFlow(workName(id)), network) { infos, net ->
+            val info = infos.firstOrNull() ?: return@combine DownloadState.Idle
             when (info.state) {
                 WorkInfo.State.RUNNING -> DownloadState.Running(
                     info.progress.getLong(DownloadWorker.KEY_DONE, 0),
                     info.progress.getLong(DownloadWorker.KEY_TOTAL, 0),
+                    info.progress.getLong(DownloadWorker.KEY_SPEED, 0),
                 )
-                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> DownloadState.WaitingWifi
-                WorkInfo.State.FAILED -> DownloadState.Failed(info.outputData.getString(DownloadWorker.KEY_ERROR) ?: "Falha")
+                WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED ->
+                    DownloadState.Waiting(waitReason(net, TAG_WIFI_ONLY in info.tags, info.runAttemptCount))
+                WorkInfo.State.FAILED -> DownloadState.Failed(
+                    info.outputData.getString(DownloadWorker.KEY_ERROR) ?: DownloadError.SERVER.text()
+                )
                 WorkInfo.State.SUCCEEDED -> { refresh(); DownloadState.Done }
                 WorkInfo.State.CANCELLED -> DownloadState.Idle
             }
@@ -85,7 +124,8 @@ class ModelRepository(private val context: Context) {
 
     fun delete(id: String) {
         cancel(id)
-        dirOf(id).listFiles()?.filter { it.name.endsWith(".gguf") || it.name.endsWith(".part") || it.name.endsWith(".json") }
+        dirOf(id).listFiles()
+            ?.filter { n -> listOf(".gguf", ".part", ".chunks", ".json", ".tmp").any { n.name.endsWith(it) } }
             ?.forEach { it.delete() }
         refresh()
     }
@@ -109,6 +149,7 @@ class ModelRepository(private val context: Context) {
 
     companion object {
         const val TAG = "model-download"
+        const val TAG_WIFI_ONLY = "wifi-only"
         fun workName(id: String) = "download-$id"
     }
 }
