@@ -9,7 +9,7 @@ object ShellRc {
     val COMMANDS = listOf("help", "info", "quant", "pull", "run", "chat", "bench", "set", "rm", "models")
 
     fun script(modelName: String): String = """
-        # LocalLLM: terminal isolado deste modelo. HOME = pasta do modelo.
+        # LocalLLM: isolated terminal of one AI. HOME = the AI's folder.
         export PS1='${'$'}MODEL_ID ${'$'} '
         cd "${'$'}HOME" 2>/dev/null
         _ipc() {
@@ -29,7 +29,7 @@ object ShellRc {
         models() { _ipc models "${'$'}@"; }
         rm_model() { _ipc rm "${'$'}@"; }
         chat() {
-          echo "Chat no terminal. Linha vazia ou /sair para sair."
+          echo "Conversa no terminal. Linha vazia ou /sair para sair."
           while printf '\033[1;34mvocê>\033[0m ' && read -r _l; do
             [ -z "${'$'}_l" ] || [ "${'$'}_l" = "/sair" ] && break
             _ipc run "${'$'}_l"; echo
@@ -37,24 +37,21 @@ object ShellRc {
         }
         help() {
           cat <<'HELP'
-        Comandos deste modelo:
-          info                 detalhes do modelo, RAM e CPU
-          quant                lista as quantizações (★ = Melhor)
-          pull <QUANT>         baixa outra quantização deste modelo (ex.: pull Q5_K_M)
-          pull <url .gguf>     baixa qualquer GGUF do Hugging Face como novo modelo
-          pull ... --4g        permite baixar em dados móveis com a economia ligada
-          run <texto>          gera uma resposta única
-          chat                 conversa contínua no terminal
-          bench                mede tokens/s neste aparelho
-          set                  mostra os ajustes deste modelo
-          set temp 0.5         temperatura   | set ctx 2048   contexto
-          set system <texto>   prompt de sistema só deste modelo
-          models               lista os modelos instalados
-          rm_model --yes       apaga os arquivos deste modelo
-        Comandos comuns do Android (ls, cat, cp, rm, du, df...) também funcionam.
-        Isolamento: pasta, HOME e variáveis próprias. Não é um container (exige root).
+        Comandos desta IA:
+          help           mostra esta lista
+          info           dados da IA e do celular
+          quant          lista as versões desta IA
+          pull <versão>  baixa outra versão ou link
+          run <texto>    uma resposta rápida
+          chat           conversa contínua
+          bench          mede a rapidez desta IA
+          set            ajustes desta IA
+          models         lista as IAs instaladas
+          rm_model --yes apaga os arquivos desta IA
+        Comandos do Android (ls, cat, cp, du, df) também funcionam.
+        Tudo aqui é isolado: pasta e variáveis só desta IA.
         HELP
         }
-        echo "Terminal de $modelName. Digite 'help'."
+        echo "Terminal da IA $modelName. Digite help para ver os comandos."
     """.trimIndent() + "\n"
 }
