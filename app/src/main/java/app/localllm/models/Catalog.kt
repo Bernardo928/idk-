@@ -14,6 +14,17 @@ enum class QuantType(val label: String, val bitsPerWeight: Double, val note: Str
     Q6_K("Q6_K", 6.6, "Quase sem perda. Pesada para celular."),
     Q8_0("Q8_0", 8.5, "Sem perda prática. Muito pesada.");
 
+    /** The name a person sees: size and speed trade-offs in plain words. */
+    val friendly: String get() = when (this) {
+        Q2_K, UD_Q2_K_XL -> "Menor"
+        Q3_K_M -> "Pequena"
+        Q4_0 -> "Rápida"
+        Q4_K_M -> "Equilibrada"
+        Q5_K_M -> "Caprichada"
+        Q6_K -> "Quase original"
+        Q8_0 -> "Original"
+    }
+
     companion object {
         fun parse(s: String): QuantType? = entries.firstOrNull { it.label.equals(s, ignoreCase = true) }
 
@@ -44,6 +55,10 @@ data class ModelSpec(
     val headDim: Int = 128,
     val repo: String,
     val quants: List<QuantFile>,
+    /** One everyday sentence about what this AI is good for (catalog field "plain"). */
+    val plain: String = "",
+    /** Two-word comparison shown on the card, e.g. "Mais rápida" (catalog field "tagline"). */
+    val tagline: String = "",
 ) {
     fun url(q: QuantFile) = q.url ?: "https://huggingface.co/$repo/resolve/main/${q.file}"
 }

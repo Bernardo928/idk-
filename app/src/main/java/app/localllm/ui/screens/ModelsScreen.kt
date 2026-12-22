@@ -250,10 +250,10 @@ private fun ModelCard(
                         )
                     }
                 }
-                s is DownloadState.WaitingWifi -> Row(verticalAlignment = Alignment.CenterVertically) {
+                s is DownloadState.Waiting -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Wifi, null, tint = p.label2, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(Dim.s))
-                    Text("Esperando Wi-Fi para baixar", style = Type.footnote, color = p.label2, modifier = Modifier.weight(1f))
+                    Text(s.reason.text(), style = Type.footnote, color = p.label2, modifier = Modifier.weight(1f))
                     Text(
                         "Cancelar", style = Type.body, color = p.red,
                         modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onCancel)

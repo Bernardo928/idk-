@@ -1,12 +1,14 @@
 {
-  "version": 2,
+  "version": 3,
   "models": [
     {
       "id": "qwen3.5-4b",
       "name": "Qwen3.5 4B",
       "family": "Qwen3.5",
       "params": "4B",
-      "summary": "O 4B mais forte de 2026 para celulares de 8 GB: conversa, código e raciocínio. Bom em português. Pode mostrar o raciocínio antes da resposta.",
+      "summary": "Feita para celulares com 8 GB de memória. Boa para conversar, programar e resolver problemas, e entende bem o português. Pode mostrar como pensou antes de responder.",
+      "plain": "Pensa com mais calma. Boa para conversar, tirar dúvidas e ajudar com programação, em português.",
+      "tagline": "Mais caprichada",
       "license": "Apache-2.0",
       "preinstalled": true,
       "moe": false,
@@ -29,7 +31,9 @@
       "name": "Gemma 4 E2B",
       "family": "Gemma 4",
       "params": "E2B",
-      "summary": "Do Google, rápido em CPU: calcula como um modelo de 2B. O arquivo é maior porque guarda embeddings por camada, que o Modo leve lê do armazenamento.",
+      "summary": "Criada pelo Google. Responde rápido no próprio celular. O arquivo é maior do que parece porque traz partes extras que o Modo leve lê do armazenamento do celular.",
+      "plain": "Responde mais rápido. Boa para o dia a dia: tirar dúvidas, escrever mensagens e ter ideias.",
+      "tagline": "Mais rápida",
       "license": "Apache-2.0",
       "preinstalled": true,
       "moe": false,
