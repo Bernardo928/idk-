@@ -25,6 +25,13 @@ import app.localllm.ui.theme.LocalLlmTheme
 import app.localllm.ui.theme.Palettes
 import com.github.takahirom.roborazzi.captureRoboImage
 
+/** Words someone who never heard of AI does not know. None may show while Modo avançado is off. */
+val JARGON = Regex(
+    "(?<![\\p{L}\\p{N}])(modelos?|tokens?|quantização|contexto|temperatura|threads?|gguf|prompt|benchmark|inferência|" +
+        "ram|cpu|llm|servidor|servidores|api)(?![\\p{L}\\p{N}])",
+    RegexOption.IGNORE_CASE,
+)
+
 /**
  * Shows one screen the way the app frames it and records it: [save] writes `<theme>_<name>.png` for the four
  * themes and `big_<name>.png` (dark, 320 dp wide, system font at 200%). The images are only written by
