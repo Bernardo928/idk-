@@ -1,6 +1,7 @@
 package app.localllm.settings
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +67,9 @@ class SettingsRepository(private val context: Context) {
     suspend fun setThink(v: Boolean) = edit { it[K.think] = v }
     suspend fun setThreads(v: Int) = edit { it[K.threads] = v }
     suspend fun setAdvanced(v: Boolean) = edit { it[K.advanced] = v }
+
+    /** Tests share one process, so one DataStore: each starts from an empty one. */
+    @VisibleForTesting internal suspend fun reset() = edit { it.clear() }
 
     /** First start of this version: whoever already used the app keeps every tab. */
     suspend fun decideAdvanced(usedBefore: Boolean) = edit { if (K.advanced !in it) it[K.advanced] = usedBefore }

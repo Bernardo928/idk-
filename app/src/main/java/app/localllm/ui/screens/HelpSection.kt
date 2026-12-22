@@ -29,7 +29,6 @@ import app.localllm.ui.components.RowSeparator
 import app.localllm.ui.theme.Dim
 import app.localllm.ui.theme.LocalPalette
 import app.localllm.ui.theme.Type
-import java.io.File
 
 /** Question and answer, one to three sentences each. The last one also carries a button to copy the report. */
 private class Faq(val question: String, val answer: String, val withReport: Boolean = false)
@@ -67,7 +66,7 @@ private val faqs = listOf(
     ),
     Faq(
         "O app fechou sozinho, e agora?",
-        "Quase sempre falta memória. Ligue o Modo leve e escolha uma IA menor na aba IAs. " +
+        "Pode ter faltado memória. Ligue o Modo leve e escolha uma IA menor na aba IAs. " +
             "Se continuar, copie o relatório técnico e envie para quem pode ajudar.",
         withReport = true,
     ),
@@ -110,11 +109,10 @@ fun appVersion(context: Context): String =
 
 /**
  * Plain text for a person to paste into a message: app version, phone, chosen options and, when the app
- * was running an IA, the last breadcrumb and memory sample [CrashReport] wrote.
+ * was running an IA, what [CrashReport] knows about it.
  */
 fun technicalReport(app: LocalLlmApp, s: AppSettings): String {
     val d = app.device
-    fun saved(name: String) = runCatching { File(app.filesDir, name).readText() }.getOrDefault("").trim()
     return buildString {
         appendLine("LocalLLM ${appVersion(app)}")
         appendLine("${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
@@ -124,7 +122,6 @@ fun technicalReport(app: LocalLlmApp, s: AppSettings): String {
                 "${if (CrashReport.safeCpu(app)) "ligado" else "desligado"} · motor: ${s.engine.label} · " +
                 "contexto: ${if (s.contextSize == 0) "auto" else s.contextSize} · núcleos usados: ${if (s.threads == 0) "auto" else s.threads}"
         )
-        // breadcrumb.txt and mem.txt are written by CrashReport in filesDir
-        listOf("breadcrumb.txt", "mem.txt").map(::saved).filter { it.isNotEmpty() }.forEach { appendLine(it) }
+        appendLine(CrashReport.trail(app))
     }.trim()
 }

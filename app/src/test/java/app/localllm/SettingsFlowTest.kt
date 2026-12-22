@@ -103,6 +103,8 @@ class SettingsFlowTest {
         vm = ChatViewModel(app)
         shots = Shots(compose)
         shots.show(content)
+        // The list only appears once the settings were read from disk.
+        until { compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun goTo(text: String) = compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(text))
@@ -278,6 +280,10 @@ class SettingsFlowTest {
     }
 
     @Test fun reportCanBeCopied() {
+        // The card in the chat already showed this closing: the report must still tell about it.
+        java.io.File(app.filesDir, "last_crash.txt").writeText("Erro em Kotlin (thread main)")
+        assertTrue(CrashReport.takePending(app) != null)
+        assertEquals(null, CrashReport.takePending(app))
         show()
         reveal("O app fechou sozinho, e agora?")
         compose.onNodeWithText("O app fechou sozinho, e agora?").performClick()
@@ -288,6 +294,7 @@ class SettingsFlowTest {
         compose.onNodeWithText("Relatório copiado.").assertIsDisplayed()
         val clip = app.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString()
         assertTrue(clip, clip.startsWith("LocalLLM ") && "Modo leve: desligado" in clip)
+        assertTrue(clip, "Último fechamento:\nErro em Kotlin" in clip)
     }
 
     @Test fun advancedShowsTechnicalOptionsEachWithASentence() {

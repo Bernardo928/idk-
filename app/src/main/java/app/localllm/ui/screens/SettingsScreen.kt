@@ -35,7 +35,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -73,15 +73,15 @@ private fun SettingsContent(app: LocalLlmApp, chat: ChatViewModel, s: AppSetting
     var askDelete by remember { mutableStateOf<Int?>(null) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dim.xxxl + LocalBottomBar.current)) {
-        item { Box(Modifier.semantics(mergeDescendants = true) { heading() }) { LargeTitle("Ajustes") } }
+        item { LargeTitle("Ajustes") }
 
-        item { Heading("Aparência") }
+        item { SectionHeader("Aparência") }
         item {
             Grouped { ThemePicker(s.theme) { mode -> scope.launch { repo.setTheme(mode) } } }
             SectionFooter("OLED usa preto puro. Em telas OLED, a bateria dura um pouco mais.")
         }
 
-        item { Heading("Internet") }
+        item { SectionHeader("Internet") }
         item {
             Grouped {
                 SwitchRow(
@@ -93,7 +93,7 @@ private fun SettingsContent(app: LocalLlmApp, chat: ChatViewModel, s: AppSetting
             SectionFooter("O app só usa a internet para baixar uma IA ou para falar com uma IA da nuvem.")
         }
 
-        item { Heading("Respostas") }
+        item { SectionHeader("Respostas") }
         item {
             Grouped {
                 Option("Tamanho das respostas", "Respostas mais longas levam mais tempo para ficar prontas.") {
@@ -126,7 +126,7 @@ private fun SettingsContent(app: LocalLlmApp, chat: ChatViewModel, s: AppSetting
             }
         }
 
-        item { Heading("Memória") }
+        item { SectionHeader("Memória") }
         item {
             Grouped {
                 SwitchRow(
@@ -138,7 +138,7 @@ private fun SettingsContent(app: LocalLlmApp, chat: ChatViewModel, s: AppSetting
         }
 
         if (conversations.isNotEmpty()) {
-            item { Heading("Conversas") }
+            item { SectionHeader("Conversas") }
             item {
                 Grouped {
                     SettingRow(
@@ -150,7 +150,7 @@ private fun SettingsContent(app: LocalLlmApp, chat: ChatViewModel, s: AppSetting
             }
         }
 
-        item { Heading("Ajuda") }
+        item { SectionHeader("Ajuda") }
         item { HelpSection(app, s) }
 
         item {
@@ -164,11 +164,11 @@ private fun SettingsContent(app: LocalLlmApp, chat: ChatViewModel, s: AppSetting
             }
         }
         if (s.advanced) {
-            item { Heading("Opções técnicas") }
+            item { SectionHeader("Opções técnicas") }
             item { TechnicalOptions(app, s) }
         }
 
-        item { Heading("Sobre") }
+        item { SectionHeader("Sobre") }
         item {
             val context = LocalContext.current
             Grouped { InfoRow("Versão", remember { appVersion(context) }) }
@@ -206,12 +206,6 @@ private fun SwitchRow(
             Text(note, style = Type.footnote, color = LocalPalette.current.label2, modifier = Modifier.padding(horizontal = Dim.l))
         }
     }
-}
-
-/** Section title that screen readers announce as a heading. */
-@Composable
-private fun Heading(text: String) {
-    Box(Modifier.semantics(mergeDescendants = true) { heading() }) { SectionHeader(text) }
 }
 
 /** A setting with a title, its control and one sentence on what it changes. */
@@ -252,7 +246,7 @@ private fun PersonalityEditor(initial: String, save: (String) -> Unit) {
             BasicTextField(
                 value = text, onValueChange = { text = it },
                 textStyle = Type.body.copy(color = p.label), cursorBrush = SolidColor(p.label),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).semantics { contentDescription = "Como a IA deve agir" },
             )
         }
         Spacer(Modifier.height(Dim.xs))

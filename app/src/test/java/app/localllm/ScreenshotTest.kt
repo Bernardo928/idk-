@@ -12,7 +12,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import app.localllm.chat.ConversationStore
@@ -23,7 +22,6 @@ import app.localllm.settings.ThemeMode
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,16 +66,8 @@ class ScreenshotTest(private val theme: ThemeMode) {
         assertEquals(where, emptyList<String>(), seen.filter { JARGON.containsMatchIn(it) }.distinct())
     }
 
-    /**
-     * AndroidViewModelFactory keeps the first Application it sees in a static field. Every test has its own, and a
-     * ViewModel created with an old one would show the AIs of an earlier test.
-     */
-    @Before fun forgetTheLastApplication() {
-        ViewModelProvider.AndroidViewModelFactory::class.java.getDeclaredField("_instance").run { isAccessible = true; set(null, null) }
-    }
-
     private fun open(advanced: Boolean, body: (ActivityScenario<MainActivity>) -> Unit) {
-        // Before the activity starts: the settings outlive one test inside the same process.
+        // Before the activity starts, so its first frame already has them.
         runBlocking { app.settings.setTheme(theme); app.settings.setAdvanced(advanced) }
         ActivityScenario.launch(MainActivity::class.java).use(body)
     }

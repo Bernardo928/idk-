@@ -17,6 +17,7 @@ object CrashReport {
     private const val FILE = "last_crash.txt"
     private const val PREFS = "crash"
     private const val SEEN = "seen_exit"
+    private const val LAST = "last_report.txt"
 
     private var dir: File? = null
     private const val SAFE_CPU = "safe_cpu"
@@ -45,9 +46,15 @@ object CrashReport {
             if (wasIdle && value.isNotEmpty()) synchronized(lock) { lock.notifyAll() }
         }
 
-    private fun breadcrumb(context: Context) =
-        runCatching { File(context.filesDir, "breadcrumb.txt").readText() }.getOrDefault("") +
-            runCatching { "\n" + File(context.filesDir, MEM).readText() }.getOrDefault("")
+    private fun read(context: Context, name: String) = runCatching { File(context.filesDir, name).readText() }.getOrDefault("")
+
+    private fun breadcrumb(context: Context) = (read(context, "breadcrumb.txt") + "\n" + read(context, MEM)).trim()
+
+    /** What the AI was doing, and the last closing: still there after the card in the chat was dismissed. */
+    fun trail(context: Context): String {
+        val last = read(context, LAST)
+        return breadcrumb(context) + if (last.isEmpty()) "" else "\n\nÚltimo fechamento:\n$last"
+    }
 
     private val lock = Object()
     private var sampler: Sampler? = null // guarded by lock
@@ -171,7 +178,8 @@ object CrashReport {
 
     /** The report of the last abnormal exit not shown yet, or null. Marks it as shown. */
     fun takePending(context: Context): String? =
-        takePendingInner(context).also { runCatching { File(context.filesDir, MEM).delete() } }
+        takePendingInner(context)?.also { runCatching { File(context.filesDir, LAST).writeText(it) } }
+            .also { runCatching { File(context.filesDir, MEM).delete() } }
 
     private fun takePendingInner(context: Context): String? {
         val own = File(context.filesDir, FILE)
