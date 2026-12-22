@@ -36,7 +36,21 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
+import android.os.PowerManager
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import app.localllm.ui.theme.Contrast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -67,7 +81,7 @@ private val Palette.motion get() = !reduceMotion && Motion.enabled
  */
 fun Modifier.liquidGlass(shape: Shape, strong: Boolean = false): Modifier = composed {
     val p = LocalPalette.current
-    val backdrop = LocalBackdrop.current
+    val backdrop = if (glassOn()) LocalBackdrop.current else null
     val tint = when {
         p.isDark && strong -> Color.Black.copy(alpha = 0.55f)
         p.isDark -> Color.Black.copy(alpha = 0.38f)
@@ -216,16 +230,34 @@ fun SheetLayer(host: SheetHost) {
 }
 
 /**
- * Switch: green track when on, red when off. The knob is liquid glass: while pressed it
- * swells and turns into a clear lens that bends the colored track under it, then springs
- * to the other side. Plain white knob on Android < 13 and in OLED (low power).
+ * Switch: green track with a check when on, red with a cross when off, so the state is never only a color.
+ * The knob is liquid glass: while pressed it swells and turns into a clear lens that bends the colored
+ * track under it, then springs to the other side. Plain white knob on Android < 13, in OLED (low power)
+ * and while the system battery saver is on.
+ *
+ * One control for the screen reader: role Switch, name [label], state "ligado" or "desligado".
  */
 @Composable
 fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit, label: String) {
-    val p = LocalPalette.current
     val source = remember { MutableInteractionSource() }
+    Box(
+        Modifier
+            .size(width = 64.dp, height = Dim.touch)
+            .toggleable(value = checked, interactionSource = source, indication = null, role = Role.Switch, onValueChange = onChange)
+            .semantics {
+                contentDescription = label
+                stateDescription = if (checked) "ligado" else "desligado"
+            },
+        contentAlignment = Alignment.Center,
+    ) { SwitchVisual(checked, source) }
+}
+
+/** The drawing of a switch, with no semantics: the parent makes it a control. */
+@Composable
+internal fun SwitchVisual(checked: Boolean, source: MutableInteractionSource) {
+    val p = LocalPalette.current
     val pressed by source.collectIsPressedAsState()
-    val liquid = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && p.motion && Glass.liquid
+    val liquid = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && p.motion && glassOn()
     val x by animateFloatAsState(
         if (checked) 1f else 0f, if (p.motion) spring(dampingRatio = 0.55f, stiffness = 500f) else snap(), label = "knob",
     )
@@ -235,40 +267,73 @@ fun Toggle(checked: Boolean, onChange: (Boolean) -> Unit, label: String) {
     val track by animateColorAsState(if (checked) p.green else p.red, if (p.motion) tween(180) else snap(), label = "track")
     val trackBackdrop = rememberLayerBackdrop()
 
-    Box(
-        Modifier
-            .size(width = 64.dp, height = Dim.touch)
-            .clickable(interactionSource = source, indication = null, role = Role.Switch) { onChange(!checked) }
-            .semantics {
-                contentDescription = label
-                stateDescription = if (checked) "ligado" else "desligado"
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.size(width = 52.dp, height = 32.dp)) {
-            // Track, recorded so the knob can refract it.
-            Box(
-                Modifier.matchParentSize().then(if (liquid) Modifier.layerBackdrop(trackBackdrop) else Modifier)
-                    .clip(CircleShape).background(track)
-            )
-            val knobW = 28.dp + 10.dp * grow
-            val knobH = 28.dp + 4.dp * grow
-            val travel = 52.dp - 28.dp - 4.dp
-            Box(
-                Modifier
-                    .offset(x = 2.dp + travel * x - 5.dp * grow, y = 2.dp - 2.dp * grow)
-                    .size(knobW, knobH)
-                    .shadow(if (grow > 0.5f) 6.dp else 2.dp, CircleShape)
-                    .then(
-                        if (liquid) Modifier.drawBackdrop(
-                            backdrop = trackBackdrop,
-                            shape = { CircleShape },
-                            effects = { lens(refractionHeight = 8.dp.toPx(), refractionAmount = 14.dp.toPx(), depthEffect = true) },
-                            onDrawSurface = { drawRect(Color.White.copy(alpha = 1f - 0.8f * grow)) },
-                        )
-                        else Modifier.clip(CircleShape).background(Color.White)
-                    ),
-            )
-        }
+    Box(Modifier.size(width = 52.dp, height = 32.dp)) {
+        // Track, recorded so the knob can refract it. The check or cross sits in the half the knob leaves free.
+        Box(
+            Modifier.matchParentSize().then(if (liquid) Modifier.layerBackdrop(trackBackdrop) else Modifier)
+                .clip(CircleShape).background(track)
+                .drawBehind {
+                    val glyph = Contrast.readable(track)
+                    val stroke = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    val r = 4.dp.toPx()
+                    val cy = size.height / 2f
+                    if (checked) {
+                        val cx = 11.dp.toPx()
+                        drawPath(Path().apply {
+                            moveTo(cx - r, cy + 0.5.dp.toPx()); lineTo(cx - r * 0.3f, cy + r * 0.8f); lineTo(cx + r * 1.1f, cy - r * 0.8f)
+                        }, glyph, style = stroke)
+                    } else {
+                        val cx = size.width - 11.dp.toPx()
+                        drawPath(Path().apply {
+                            moveTo(cx - r * 0.85f, cy - r * 0.85f); lineTo(cx + r * 0.85f, cy + r * 0.85f)
+                            moveTo(cx + r * 0.85f, cy - r * 0.85f); lineTo(cx - r * 0.85f, cy + r * 0.85f)
+                        }, glyph, style = stroke)
+                    }
+                }
+        )
+        val knobW = 28.dp + 10.dp * grow
+        val knobH = 28.dp + 4.dp * grow
+        val travel = 52.dp - 28.dp - 4.dp
+        Box(
+            Modifier
+                .offset(x = 2.dp + travel * x - 5.dp * grow, y = 2.dp - 2.dp * grow)
+                .size(knobW, knobH)
+                .shadow(if (grow > 0.5f) 6.dp else 2.dp, CircleShape)
+                .then(
+                    if (liquid) Modifier.drawBackdrop(
+                        backdrop = trackBackdrop,
+                        shape = { CircleShape },
+                        effects = { lens(refractionHeight = 8.dp.toPx(), refractionAmount = 14.dp.toPx(), depthEffect = true) },
+                        onDrawSurface = { drawRect(Color.White.copy(alpha = 1f - 0.8f * grow)) },
+                    )
+                    else Modifier.clip(CircleShape).background(Color.White)
+                ),
+        )
     }
+}
+
+/**
+ * Whether liquid glass may be drawn: not when a test turns it off ([Glass.liquid]) and not while the
+ * system battery saver is on. Callers add their own conditions (old Android, OLED, light mode).
+ */
+@Composable
+fun glassOn(): Boolean = Glass.liquid && !powerSaveOn()
+
+/** True while the system battery saver is on. Follows changes while composed. */
+@Composable
+fun powerSaveOn(): Boolean {
+    val context = LocalContext.current
+    val pm = remember(context) { context.getSystemService(PowerManager::class.java) }
+    var on by remember(pm) { mutableStateOf(pm?.isPowerSaveMode == true) }
+    DisposableEffect(context, pm) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) { on = pm?.isPowerSaveMode == true }
+        }
+        ContextCompat.registerReceiver(
+            context, receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        on = pm?.isPowerSaveMode == true // it may have changed before the receiver existed
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    return on
 }

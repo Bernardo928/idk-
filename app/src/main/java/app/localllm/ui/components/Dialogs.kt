@@ -42,6 +42,18 @@ object Fmt {
         n > 0 -> "%.0f mil".format(br, n / 1e3)
         else -> "?"
     }
+    /** Time left: "menos de 1 min", "cerca de 4 min", "cerca de 1 h 20 min". */
+    fun duration(seconds: Long): String {
+        if (seconds < 60) return "menos de 1 min"
+        val minutes = (seconds + 30) / 60
+        if (minutes < 60) return "cerca de $minutes min"
+        val h = minutes / 60
+        val m = minutes % 60
+        return if (m == 0L) "cerca de $h h" else "cerca de $h h $m min"
+    }
+    /** Download speed: "12,4 MB/s", "850 KB/s". */
+    fun speed(bytesPerSec: Long) =
+        if (bytesPerSec >= 1_000_000) "%.1f MB/s".format(br, bytesPerSec / 1e6) else "%d KB/s".format(br, maxOf(bytesPerSec, 0L) / 1000)
     /** Downloads and likes: 1234 -> "1,2 mil", 2_500_000 -> "2,5 mi". */
     fun count(n: Long) = when {
         n >= 1_000_000 -> "%.1f mi".format(br, n / 1e6)

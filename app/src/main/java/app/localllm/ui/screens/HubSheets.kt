@@ -153,7 +153,7 @@ private fun FileList(vm: ModelsViewModel, m: HubModel, files: List<HubFile>) {
                 Text(
                     when (s) {
                         is DownloadState.Running -> "Baixando… ${(s.fraction * 100).toInt()}%"
-                        is DownloadState.WaitingWifi -> "Esperando Wi-Fi"
+                        is DownloadState.Waiting -> s.reason.text()
                         is DownloadState.Failed -> "Falhou: ${s.message}"
                         else -> "${Fmt.gb(f.sizeBytes)} · " + if (fits) (f.quant?.note ?: "GGUF") else "Não cabe na RAM deste celular"
                     },

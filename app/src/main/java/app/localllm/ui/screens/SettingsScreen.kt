@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.localllm.LocalLlmApp
+import app.localllm.chat.ChatViewModel
 import app.localllm.settings.AppSettings
 import app.localllm.settings.EngineKind
 import app.localllm.settings.ThemeMode
@@ -39,7 +40,7 @@ import app.localllm.ui.theme.Type
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(app: LocalLlmApp) {
+fun SettingsScreen(app: LocalLlmApp, chat: ChatViewModel) {
     val p = LocalPalette.current
     val s by app.settings.flow.collectAsStateWithLifecycle(AppSettings())
     val scope = rememberCoroutineScope()

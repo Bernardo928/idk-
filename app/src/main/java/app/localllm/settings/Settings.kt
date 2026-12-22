@@ -3,8 +3,10 @@ package app.localllm.settings
 import android.content.Context
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 private val Context.store by preferencesDataStore("settings")
 
@@ -42,21 +44,29 @@ class SettingsRepository(private val context: Context) {
         )
     }
 
-    suspend fun setTheme(v: ThemeMode) = context.store.edit { it[K.theme] = v.name }
-    suspend fun setDataSaver(v: Boolean) = context.store.edit { it[K.dataSaver] = v }
-    suspend fun setLiteMode(v: Boolean) = context.store.edit { it[K.lite] = v }
-    suspend fun setEngine(v: EngineKind) = context.store.edit { it[K.engine] = v.name }
-    suspend fun setContextSize(v: Int) = context.store.edit { it[K.ctx] = v }
-    suspend fun setTemperature(v: Float) = context.store.edit { it[K.temp] = v }
-    suspend fun setMaxTokens(v: Int) = context.store.edit { it[K.maxTokens] = v }
-    suspend fun setSystemPrompt(v: String) = context.store.edit { it[K.system] = v }
-    suspend fun setActiveModel(id: String?) = context.store.edit {
+    /**
+     * DataStore applies one change at a time, on the thread that asked. Away from the main thread, a busy or
+     * finished screen can never hold the queue.
+     */
+    private suspend fun edit(change: (MutablePreferences) -> Unit) {
+        withContext(Dispatchers.IO) { context.store.edit { change(it) } }
+    }
+
+    suspend fun setTheme(v: ThemeMode) = edit { it[K.theme] = v.name }
+    suspend fun setDataSaver(v: Boolean) = edit { it[K.dataSaver] = v }
+    suspend fun setLiteMode(v: Boolean) = edit { it[K.lite] = v }
+    suspend fun setEngine(v: EngineKind) = edit { it[K.engine] = v.name }
+    suspend fun setContextSize(v: Int) = edit { it[K.ctx] = v }
+    suspend fun setTemperature(v: Float) = edit { it[K.temp] = v }
+    suspend fun setMaxTokens(v: Int) = edit { it[K.maxTokens] = v }
+    suspend fun setSystemPrompt(v: String) = edit { it[K.system] = v }
+    suspend fun setActiveModel(id: String?) = edit {
         if (id == null) it.remove(K.active) else it[K.active] = id
     }
-    suspend fun setThink(v: Boolean) = context.store.edit { it[K.think] = v }
-    suspend fun setThreads(v: Int) = context.store.edit { it[K.threads] = v }
-    suspend fun setAdvanced(v: Boolean) = context.store.edit { it[K.advanced] = v }
+    suspend fun setThink(v: Boolean) = edit { it[K.think] = v }
+    suspend fun setThreads(v: Int) = edit { it[K.threads] = v }
+    suspend fun setAdvanced(v: Boolean) = edit { it[K.advanced] = v }
 
     /** First start of this version: whoever already used the app keeps every tab. */
-    suspend fun decideAdvanced(usedBefore: Boolean) = context.store.edit { if (K.advanced !in it) it[K.advanced] = usedBefore }
+    suspend fun decideAdvanced(usedBefore: Boolean) = edit { if (K.advanced !in it) it[K.advanced] = usedBefore }
 }

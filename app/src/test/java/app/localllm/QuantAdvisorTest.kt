@@ -59,4 +59,11 @@ class QuantAdvisorTest {
         assertNull(QuantType.fromFileName("foo-f16.gguf"))
         assertEquals(QuantType.UD_Q2_K_XL, QuantType.fromFileName("Qwen3.5-4B-UD-Q2_K_XL.gguf"))
     }
+
+    @Test fun badgeRuleIsUntouchedAndFastIsQ40() {
+        // "Melhor" still comes from the advisor; "Rápida" is only the plain name of Q4_0.
+        assertEquals("Q4_0", QuantAdvisor.best(gemma, gib(5.5), 2048, false)?.type)
+        assertEquals("Rápida", QuantType.Q4_0.friendly)
+        assertEquals("Equilibrada", QuantAdvisor.best(qwen, gib(7.4), 4096, false)?.quant?.friendly)
+    }
 }

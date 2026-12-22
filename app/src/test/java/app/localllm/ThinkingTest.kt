@@ -12,4 +12,10 @@ class ThinkingTest {
     @Test fun answerOnly() = assertEquals("Fim", Thinking.answer("<think>x</think>Fim"))
     @Test fun gemma4Channel() = assertEquals("Analisar" to "Oi!", Thinking.split("<|channel>thought\nAnalisar\n<channel|>Oi!"))
     @Test fun gemma4Streaming() = assertEquals("Analis" to "", Thinking.split("<|channel>thought\nAnalis"))
+
+    @Test fun halfAnOpeningMarkIsNotShownAsTheAnswer() {
+        assertEquals("" to "", Thinking.split("<|channel>"))
+        assertEquals("" to "", Thinking.split("<thi"))
+        assertEquals("" to "<b>", Thinking.split("<b>"))
+    }
 }

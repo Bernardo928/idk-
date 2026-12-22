@@ -13,6 +13,8 @@ object Thinking {
         val t = text.trimStart().let {
             if (it.startsWith(G_OPEN) || it.contains(G_CLOSE)) it.replace(G_OPEN, OPEN).replace(G_CLOSE, CLOSE) else it
         }
+        // The opening mark arrives in pieces: do not flash "<|channel>" on the screen as if it were the answer.
+        if (t.isNotEmpty() && (OPEN.startsWith(t) || G_OPEN.startsWith(t))) return "" to ""
         if (!t.startsWith(OPEN)) {
             // Some templates open the block in the prompt: the reply then only has the closing tag.
             val close = t.indexOf(CLOSE)

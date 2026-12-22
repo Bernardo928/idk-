@@ -109,7 +109,7 @@ class TerminalCommands(
                 end = st
                 val line = when (st) {
                     is DownloadState.Running -> "\r${(st.fraction * 100).toInt()}%  ${gb(st.done)} / ${gb(st.total)}   "
-                    DownloadState.WaitingWifi -> "\rAguardando rede${if (s.dataSaver && !confirmed) " Wi-Fi" else ""}...   "
+                    is DownloadState.Waiting -> "\r${st.reason.text()}...   "
                     else -> ""
                 }
                 if (line.isNotEmpty() && line != last) { out(line); last = line }
