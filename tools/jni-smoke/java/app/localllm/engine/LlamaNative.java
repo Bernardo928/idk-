@@ -26,6 +26,7 @@ public class LlamaNative {
     public native String nativeDebugContext();
 
     static final int N_CTX = 512;
+    static final int TOKENS_PER_WORD = 5; // about, for words()
     static LlamaNative n;
     static boolean noshift;
 
@@ -178,6 +179,17 @@ public class LlamaNative {
         check(body(t.context).contains("🐶🐱porfavor"), "emoji lost in the user message");
     }
 
+    /** "Continuar": the reply so far already used the room kept for replies, and there is still space for more. */
+    static void continueLongReply() {
+        Chat chat = new Chat().add("user", "conte uma história");
+        String soFar = words("parte", N_CTX * 5 / 8 / TOKENS_PER_WORD);
+        Turn t = turn(chat, soFar, N_CTX / 2, false, 2);
+        check(t.rc == 0 && t.pieces > 0, "continuing a long reply: rc=" + t.rc);
+        check(body(t.context).equals(squash(chat.render(soFar))), "the reply so far changed on the way in");
+        Turn full = turn(chat, words("parte", N_CTX), N_CTX / 2, false, 2);
+        check(full.rc == 3, "a reply that filled the context cannot go on, but returned " + full.rc);
+    }
+
     static void bench() {
         for (int threads = 1; threads <= 2; threads++) {
             double[] b = n.nativeBench(300, 8, 2, threads);
@@ -189,7 +201,7 @@ public class LlamaNative {
     }
 
     /** "Parar" during the speed test: the native loop ends soon, and the next conversation starts from a clean memory. */
-    static void cancelBench() throws Exception {
+    static void cancelBench(int pp, int tg) throws Exception {
         AtomicLong cancelAt = new AtomicLong();
         Thread canceller = new Thread(() -> {
             try { Thread.sleep(40); } catch (InterruptedException e) { return; }
@@ -197,7 +209,7 @@ public class LlamaNative {
             n.nativeCancel();
         });
         canceller.start();
-        double[] b = n.nativeBench(100, 100, 10, 1);
+        double[] b = n.nativeBench(pp, tg, 10, 1);
         long end = System.nanoTime();
         canceller.join();
         check(b == null, "the speed test ended before the cancel: make it longer");
@@ -207,7 +219,7 @@ public class LlamaNative {
         Turn t = turn(chat, "", 6, false, 2);
         check(t.rc == 0 && t.reused == 0 && t.pieces > 0, "turn after a cancelled speed test: rc=" + t.rc + " reused=" + t.reused);
         check(body(t.context).equals(squash(chat.render(""))), "a cancelled speed test left text behind:\n" + t.context);
-        System.out.println("cancel in the speed test: stopped in " + ms + " ms");
+        System.out.println("cancel in the speed test (pp=" + pp + " tg=" + tg + "): stopped in " + ms + " ms");
     }
 
     /** Cancel from another thread while the conversation is being read, and while the reply is written. */
@@ -281,11 +293,13 @@ public class LlamaNative {
             longConversation();
             tooBig();
             prefillAndEmoji();
+            continueLongReply();
             bench();
             n.nativeUnload();
             check(n.nativeLoad(a[3], N_CTX, 1, lite) == 0, "load " + a[3]);
             cancel();
-            cancelBench();
+            cancelBench(400, 1);
+            cancelBench(1, 400);
             n.nativeUnload();
         }
         System.out.println("SMOKE OK");

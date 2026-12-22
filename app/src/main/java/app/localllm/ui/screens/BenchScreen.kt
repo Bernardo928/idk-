@@ -1,5 +1,7 @@
 package app.localllm.ui.screens
 
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -115,7 +117,7 @@ fun BenchScreen(vm: BenchViewModel, openModels: () -> Unit) {
                 Box(Modifier.weight(1f)) { SectionHeader("Resultados anteriores") }
                 if (results.isNotEmpty()) Text(
                     "Limpar tudo", style = Type.subhead, color = LocalPalette.current.red,
-                    modifier = Modifier.springClick { confirmClear = true }
+                    modifier = Modifier.springClick { confirmClear = true }.semantics { role = Role.Button }
                         .heightIn(min = Dim.touch).wrapContentHeight(Alignment.CenterVertically).padding(horizontal = Dim.m),
                 )
             }
@@ -205,11 +207,8 @@ private fun TestCard(vm: BenchViewModel, installed: List<InstalledModel>, model:
             title = model.spec.name, subtitle = versionLine(model), icon = Icons.Rounded.AutoAwesome, iconTint = p.label,
             onClick = if (installed.size > 1 && status == BenchStatus.Idle) ({
                 sheets.open(pickAnchor.rect) { close ->
-                    Column(Modifier.padding(vertical = Dim.l)) {
-                        Text(
-                            "IA para testar", style = Type.title3, color = p.label,
-                            modifier = Modifier.padding(horizontal = Dim.xl, vertical = Dim.s).semantics { heading() },
-                        )
+                    Column(Modifier.padding(bottom = Dim.l)) {
+                        SheetHeader("IA para testar", close)
                         installed.forEach { m ->
                             SettingRow(m.spec.name, subtitle = versionLine(m), onClick = { vm.selected.value = m.id; close() }) {
                                 if (m.id == model.id) Icon(Icons.Rounded.Check, "Selecionada", tint = p.label)

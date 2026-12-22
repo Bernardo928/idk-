@@ -175,7 +175,7 @@ private fun TabStrip(tabs: List<TermTab>, selected: String, onSelect: (String) -
                     .background(if (sel) p.fillActive else p.fill)
                     .border(1.dp, if (sel) p.borderTop else Color.Transparent, CircleShape)
                     .selectable(selected = sel, role = Role.Tab) { onSelect(t.id) }
-                    .semantics { contentDescription = spoken; if (sel) stateDescription = "selecionado" }
+                    .semantics { contentDescription = spoken }
                     .padding(horizontal = Dim.l, vertical = Dim.s),
                 contentAlignment = Alignment.Center,
             ) {

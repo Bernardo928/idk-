@@ -1,5 +1,6 @@
 package app.localllm.ui.screens
 
+import androidx.compose.ui.text.font.FontWeight
 import app.localllm.CrashReport
 import app.localllm.LocalBottomBar
 import app.localllm.LocalLlmApp
@@ -70,6 +71,7 @@ private fun SettingsContent(app: LocalLlmApp, chat: ChatViewModel, s: AppSetting
     val scope = rememberCoroutineScope()
     val repo = app.settings
     val conversations by chat.conversations.collectAsStateWithLifecycle()
+    val clouds by app.cloud.configs.collectAsStateWithLifecycle()
     var askDelete by remember { mutableStateOf<Int?>(null) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Dim.xxxl + LocalBottomBar.current)) {
@@ -119,6 +121,7 @@ private fun SettingsContent(app: LocalLlmApp, chat: ChatViewModel, s: AppSetting
                     note = "Respostas mais cuidadosas, e mais demoradas.",
                 )
             }
+            if (clouds.isNotEmpty()) SectionFooter("Estes três ajustes valem para as IAs do celular. As da nuvem decidem sozinhas.")
         }
         item {
             Grouped(Modifier.padding(top = Dim.l)) {
@@ -142,7 +145,7 @@ private fun SettingsContent(app: LocalLlmApp, chat: ChatViewModel, s: AppSetting
             item {
                 Grouped {
                     SettingRow(
-                        "Apagar todas as conversas", icon = Icons.Rounded.DeleteSweep, iconTint = p.label2,
+                        "Apagar todas as conversas", icon = Icons.Rounded.DeleteSweep, iconTint = p.red,
                         subtitle = if (conversations.size == 1) "Há 1 conversa neste celular." else "Há ${conversations.size} conversas neste celular.",
                         onClick = { askDelete = conversations.size },
                     )
@@ -213,7 +216,7 @@ private fun SwitchRow(
 private fun Option(title: String, note: String, control: @Composable () -> Unit) {
     val p = LocalPalette.current
     Column(Modifier.padding(Dim.l)) {
-        Text(title, style = Type.body, color = p.label)
+        Text(title, style = Type.body.copy(fontWeight = FontWeight.Medium), color = p.label)
         Spacer(Modifier.height(Dim.s))
         control()
         Spacer(Modifier.height(Dim.s))
@@ -239,16 +242,21 @@ private fun PersonalityEditor(initial: String, save: (String) -> Unit) {
     val shape = RoundedCornerShape(Dim.radiusS)
 
     Column(Modifier.padding(Dim.l)) {
-        Text("Como a IA deve agir", style = Type.body, color = p.label)
+        Text("Como a IA deve agir", style = Type.body.copy(fontWeight = FontWeight.Medium), color = p.label)
         Text("Escreva como a IA deve responder a você.", style = Type.footnote, color = p.label2)
         Spacer(Modifier.height(Dim.s))
-        Box(Modifier.fillMaxWidth().clip(shape).background(p.fill).padding(Dim.m)) {
-            BasicTextField(
-                value = text, onValueChange = { text = it },
-                textStyle = Type.body.copy(color = p.label), cursorBrush = SolidColor(p.label),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).semantics { contentDescription = "Como a IA deve agir" },
-            )
-        }
+        BasicTextField(
+            value = text, onValueChange = { text = it },
+            textStyle = Type.body.copy(color = p.label), cursorBrush = SolidColor(p.label),
+            modifier = Modifier.fillMaxWidth().semantics { if (text.isEmpty()) contentDescription = "Como a IA deve agir" },
+            // The whole box takes the tap, not only the line of text.
+            decorationBox = { field ->
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = 120.dp).clip(shape).background(p.fill)
+                        .border(1.dp, p.controlEdge, shape).padding(Dim.m),
+                ) { field() }
+            },
+        )
         Spacer(Modifier.height(Dim.xs))
         Text("Exemplo: Responda sempre de forma curta e com exemplos do dia a dia.", style = Type.footnote, color = p.label2)
         if (text != default) LinkButton("Restaurar o padrão", { text = default; commit(default) })
@@ -279,7 +287,7 @@ private fun TechnicalOptions(app: LocalLlmApp, s: AppSettings) {
         var safe by remember { mutableStateOf(CrashReport.safeCpu(app)) }
         SwitchRow(
             "Modo seguro", safe, { v -> safe = v; CrashReport.setSafeCpu(app, v) },
-            note = "Usa só as instruções básicas do processador. Ligue se o app fechar quando a IA responde. $next",
+            note = "Usa só as instruções básicas do processador. Ligue se o app fechar quando a IA responde. Vale depois de fechar e abrir o app.",
         )
         RowSeparator(inset = false)
         Option(
@@ -328,11 +336,11 @@ private fun SliderOption(
     var local by remember(value) { mutableFloatStateOf(value) }
     Column(Modifier.padding(Dim.l)) {
         Row {
-            Text(title, style = Type.body, color = p.label, modifier = Modifier.weight(1f))
+            Text(title, style = Type.body.copy(fontWeight = FontWeight.Medium), color = p.label, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(Dim.s))
             Text(valueLabel, style = Type.body, color = p.label2)
         }
-        AppSlider(local, { local = it }, { onChange(local) }, range, title)
+        AppSlider(local, { local = it }, { onChange(local) }, range, title, valueLabel)
         Text(note, style = Type.footnote, color = p.label2)
     }
 }

@@ -1,5 +1,6 @@
 package app.localllm.ui.components
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
@@ -138,7 +139,7 @@ fun SectionHeader(text: String) {
         text,
         style = Type.footnote.copy(fontWeight = FontWeight.SemiBold),
         color = LocalPalette.current.label3,
-        modifier = Modifier.semantics { heading() }.padding(start = Dim.xl + Dim.xs, end = Dim.l, top = Dim.xxl, bottom = Dim.s),
+        modifier = Modifier.semantics { heading() }.padding(start = Dim.xl, end = Dim.l, top = Dim.xxl, bottom = Dim.s),
     )
 }
 
@@ -148,7 +149,7 @@ fun SectionFooter(text: String) {
         text,
         style = Type.footnote,
         color = LocalPalette.current.label3,
-        modifier = Modifier.padding(start = Dim.xl + Dim.xs, end = Dim.xl + Dim.xs, top = Dim.s),
+        modifier = Modifier.padding(start = Dim.xl, end = Dim.xl, top = Dim.s),
     )
 }
 
@@ -269,7 +270,6 @@ fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect:
                     .clip(shape)
                     .then(if (sel) Modifier.background(p.fillActive, shape).border(1.dp, Brush.verticalGradient(listOf(p.borderTop, Color.Transparent)), shape) else Modifier)
                     .selectable(selected = sel, role = Role.Tab) { onSelect(o) }
-                    .semantics { if (sel) stateDescription = "selecionado" }
                     .padding(horizontal = Dim.s, vertical = Dim.xs),
                 contentAlignment = Alignment.Center,
             ) {
@@ -387,7 +387,10 @@ fun Portal(name: String, modifier: Modifier = Modifier, size: Dp = 220.dp) {
 
 const val SPIN_MS = 6_000
 
-/** Single-line text field on a faint pill. [secret] hides the text (API keys). */
+/**
+ * Single-line text field on a faint pill; the whole pill takes the tap. [secret] is for keys: the keyboard does not
+ * learn or correct them, and the text is hidden unless [reveal].
+ */
 @Composable
 fun Field(
     value: String,
@@ -395,30 +398,40 @@ fun Field(
     placeholder: String,
     modifier: Modifier = Modifier,
     secret: Boolean = false,
+    reveal: Boolean = false,
     leading: ImageVector? = null,
     onDone: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
-    Row(
-        modifier.fillMaxWidth().heightIn(min = Dim.touch).clip(RoundedCornerShape(percent = 50)).background(p.fill)
-            .padding(horizontal = Dim.l),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (leading != null) { Icon(leading, null, tint = p.label2, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(Dim.s)) }
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) Text(placeholder, style = Type.body, color = p.label3, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            androidx.compose.foundation.text.BasicTextField(
-                value = value, onValueChange = onChange, singleLine = true,
-                textStyle = Type.body.copy(color = p.label),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(p.label),
-                visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                    imeAction = if (onDone != null) androidx.compose.ui.text.input.ImeAction.Search else androidx.compose.ui.text.input.ImeAction.Done,
-                    autoCorrectEnabled = !secret,
-                ),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onAny = { onDone?.invoke() }),
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
-            )
-        }
-    }
+    val shape = RoundedCornerShape(percent = 50)
+    androidx.compose.foundation.text.BasicTextField(
+        value = value, onValueChange = onChange, singleLine = true,
+        textStyle = Type.body.copy(color = p.label),
+        cursorBrush = androidx.compose.ui.graphics.SolidColor(p.label),
+        visualTransformation = if (secret && !reveal) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            imeAction = if (onDone != null) androidx.compose.ui.text.input.ImeAction.Search else androidx.compose.ui.text.input.ImeAction.Done,
+            keyboardType = if (secret) androidx.compose.ui.text.input.KeyboardType.Password else androidx.compose.ui.text.input.KeyboardType.Text,
+            autoCorrectEnabled = !secret,
+        ),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onAny = { onDone?.invoke() }),
+        // Once there is text the screen reader reads it instead.
+        modifier = modifier.fillMaxWidth().semantics { if (value.isEmpty()) contentDescription = placeholder },
+        decorationBox = { field ->
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = Dim.touch).clip(shape).background(p.fill).border(1.dp, p.controlEdge, shape)
+                    .padding(horizontal = Dim.l),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (leading != null) { Icon(leading, null, tint = p.label2, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(Dim.s)) }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) Text(
+                        placeholder, Modifier.clearAndSetSemantics {}, style = Type.body, color = p.label3,
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    field()
+                }
+            }
+        },
+    )
 }

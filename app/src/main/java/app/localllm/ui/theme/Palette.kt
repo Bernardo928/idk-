@@ -42,6 +42,8 @@ data class Palette(
     val reduceMotion: Boolean = false,
 ) {
     val accentText get() = accent
+    /** Outline of what takes text or is dragged. Soft on purpose: the words inside already say what it is. */
+    val controlEdge get() = label3.copy(alpha = 0.45f)
 }
 
 object Palettes {

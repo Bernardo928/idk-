@@ -1,5 +1,9 @@
 package app.localllm
 
+import org.robolectric.shadows.ShadowActivityManager
+import android.app.ApplicationExitInfo
+import android.app.ActivityManager.RunningAppProcessInfo
+import android.app.ActivityManager
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.PowerManager
@@ -200,6 +204,24 @@ class AppFrameTest {
             assertTrue(n.message, bannedIn(n.message).isEmpty())
             assertTrue(n.report.startsWith(r))
         }
+    }
+
+    /** Android ends apps out of sight all the time: no card, no setting changed. On the screen it is a problem. */
+    @Test fun onlyAClosingOnTheScreenIsReported() {
+        val am = shadowOf(app.getSystemService(ActivityManager::class.java))
+        fun ended(importance: Int, reason: Int, at: Long): String? {
+            am.addApplicationExitInfo(
+                ShadowActivityManager.ApplicationExitInfoBuilder.newBuilder().setProcessName(app.packageName)
+                    .setReason(reason).setStatus(9).setImportance(importance).setTimestamp(at).build()
+            )
+            return CrashReport.takePending(app)
+        }
+        val at = System.currentTimeMillis() + 10_000
+        File(app.filesDir, "last_crash.txt").delete()
+        assertEquals(null, ended(RunningAppProcessInfo.IMPORTANCE_CACHED, ApplicationExitInfo.REASON_LOW_MEMORY, at))
+        assertTrue("kept in the technical report", "falta de memória" in CrashReport.trail(app))
+        assertEquals(null, ended(RunningAppProcessInfo.IMPORTANCE_CACHED, ApplicationExitInfo.REASON_SIGNALED, at + 1))
+        assertTrue(ended(RunningAppProcessInfo.IMPORTANCE_FOREGROUND, ApplicationExitInfo.REASON_SIGNALED, at + 2)!!.startsWith("Morto com sinal 9"))
     }
 
     // --- sampler ---

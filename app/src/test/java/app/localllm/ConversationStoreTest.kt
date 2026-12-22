@@ -159,4 +159,12 @@ class ConversationStoreTest {
         assertFalse(File(tmp.root, "models/x/chat.json").exists())
         assertTrue(s.list.value.isEmpty())
     }
+
+    @Test fun aFullPhoneDoesNotStopTheMove() = runBlocking {
+        val old = File(tmp.root, "models/gemma").apply { mkdirs() }.resolve("chat.json")
+        old.writeText("""[{"role":"user","text":"oi"}]""")
+        File(tmp.root, "chats").writeText("") // not a folder: nothing can be written there
+        store().migrate()
+        assertTrue("the old conversation was lost", old.exists())
+    }
 }

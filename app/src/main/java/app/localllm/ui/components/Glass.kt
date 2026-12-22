@@ -1,5 +1,8 @@
 package app.localllm.ui.components
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -83,9 +86,10 @@ fun Modifier.liquidGlass(shape: Shape, strong: Boolean = false): Modifier = comp
     val p = LocalPalette.current
     val backdrop = if (glassOn()) LocalBackdrop.current else null
     val tint = when {
-        p.isDark && strong -> Color.Black.copy(alpha = 0.55f)
+        // Sheets hold a lot of text: dark enough to read it over a white button behind.
+        p.isDark && strong -> Color.Black.copy(alpha = 0.72f)
         p.isDark -> Color.Black.copy(alpha = 0.38f)
-        strong -> Color.White.copy(alpha = 0.78f)
+        strong -> Color.White.copy(alpha = 0.86f)
         else -> Color.White.copy(alpha = 0.6f)
     }
     if (backdrop != null) {
@@ -188,7 +192,8 @@ fun SheetLayer(host: SheetHost) {
             Modifier.fillMaxSize()
                 .graphicsLayer { alpha = f.coerceIn(0f, 1f) }
                 .background(Color.Black.copy(alpha = if (p.isDark) 0.5f else 0.25f))
-                .clickable(remember { MutableInteractionSource() }, indication = null, onClick = close)
+                .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = close)
+                .semantics { contentDescription = "Fechar a janela" }
         )
         var contentH by remember(s) { mutableIntStateOf(0) }
         with(density) {
@@ -212,7 +217,9 @@ fun SheetLayer(host: SheetHost) {
                     .size((right - left).coerceAtLeast(1f).toDp(), (bottom - top).coerceAtLeast(1f).toDp())
                     .liquidGlass(shape, strong = true)
                     .clip(shape)
-                    .clickable(remember { MutableInteractionSource() }, indication = null) {},
+                    // Taps on the sheet stop here. Not a clickable: that would make the whole sheet one button.
+                    .pointerInput(Unit) { detectTapGestures {} }
+                    .semantics { isTraversalGroup = true },
             ) {
                 // Content is laid out at full size and fades in as the glass opens.
                 Box(

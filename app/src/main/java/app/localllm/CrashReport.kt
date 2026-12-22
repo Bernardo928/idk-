@@ -213,7 +213,15 @@ object CrashReport {
             else -> "em segundo plano"
         }
         val ago = (System.currentTimeMillis() - last.timestamp) / 1000
-        return "$why\n${last.description.orEmpty()}\n$mem\nsinal/status: ${last.status} · ${where} (importance ${last.importance}) · há ${ago}s\n${device()}\n${breadcrumb(context)}"
+        val report = "$why\n${last.description.orEmpty()}\n$mem\nsinal/status: ${last.status} · ${where} (importance ${last.importance}) · há ${ago}s\n${device()}\n${breadcrumb(context)}"
+        // Android ends apps that are out of sight all the time, to free memory. That is not a problem to tell anyone
+        // about, nor a reason to change a setting: it only stays in the technical report.
+        val ended = last.reason == ApplicationExitInfo.REASON_LOW_MEMORY || last.reason == ApplicationExitInfo.REASON_SIGNALED && last.status == 9
+        if (ended && last.importance >= ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED) {
+            runCatching { File(context.filesDir, LAST).writeText(report) }
+            return null
+        }
+        return report
     }
 
     private fun markExitSeen(context: Context) {

@@ -1,5 +1,8 @@
 package app.localllm.ui.components
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -125,20 +128,20 @@ fun AppAlert(title: String, message: String?, actions: List<AlertAction>, onDism
 @Composable
 fun AppSlider(
     value: Float, onValueChange: (Float) -> Unit, onValueChangeFinished: () -> Unit,
-    range: ClosedFloatingPointRange<Float>, label: String,
+    range: ClosedFloatingPointRange<Float>, label: String, valueLabel: String,
 ) {
     val p = LocalPalette.current
     val interaction = remember { MutableInteractionSource() }
     Slider(
         value = value, onValueChange = onValueChange, onValueChangeFinished = onValueChangeFinished,
         valueRange = range, interactionSource = interaction,
-        modifier = Modifier.fillMaxWidth().heightIn(min = Dim.touch),
+        modifier = Modifier.fillMaxWidth().heightIn(min = Dim.touch).semantics { contentDescription = label; stateDescription = valueLabel },
         thumb = {
-            Box(Modifier.size(28.dp).shadow(3.dp, CircleShape).clip(CircleShape).background(Color.White))
+            Box(Modifier.size(28.dp).shadow(3.dp, CircleShape).clip(CircleShape).background(Color.White).border(1.dp, p.controlEdge, CircleShape))
         },
         track = { state ->
             val f = ((state.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
-            Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(p.fill)) {
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(p.controlEdge)) {
                 Box(Modifier.fillMaxWidth(f).fillMaxHeight().clip(CircleShape).background(p.accentFill))
             }
         },

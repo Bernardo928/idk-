@@ -1,5 +1,6 @@
 package app.localllm.ui.theme
 
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -41,8 +42,8 @@ val Mono = FontFamily(
 /** Type scale: HIG mobile sizes (body 16, min 11) in Inter, with tighter tracking on titles. */
 object Type {
     private val base = TextStyle(fontFamily = Inter)
-    val largeTitle = base.copy(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp)
-    val title2 = base.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp)
+    val largeTitle = base.copy(fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp, lineBreak = LineBreak.Heading)
+    val title2 = base.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, lineBreak = LineBreak.Heading)
     val title3 = base.copy(fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp)
     val headline = base.copy(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
     val body = base.copy(fontSize = 16.sp, lineHeight = 23.sp)

@@ -1,5 +1,6 @@
 package app.localllm.ui.screens
 
+import androidx.compose.foundation.border
 import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -231,7 +232,7 @@ private fun UserBubble(m: ChatMessage) {
         SelectionContainer {
             Text(
                 m.text.value, style = Type.body, color = p.label,
-                modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
+                modifier = Modifier.semantics { contentDescription = "Você: ${m.text.value}" }.widthIn(max = 300.dp).clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
                     .background(p.userBubble).padding(horizontal = 14.dp, vertical = 10.dp),
             )
         }
@@ -258,6 +259,8 @@ private fun Reply(m: ChatMessage, streaming: Boolean, phase: State<ChatPhase>, o
         LaunchedEffect(m) { snapshotFlow { m.text.value.length }.collect { grow() } }
     }
     Column(Modifier.fillMaxWidth()) {
+        // For the screen reader only: says who is talking, and lets it jump from answer to answer.
+        Spacer(Modifier.fillMaxWidth().height(1.dp).semantics { contentDescription = "Resposta da IA"; heading() })
         if (thinking.isNotEmpty()) ThinkingBlock(thinking, working = streaming && answer.isEmpty())
         if (answer.isNotEmpty()) SelectionContainer { MarkdownText(answer, Modifier.fillMaxWidth().padding(horizontal = Dim.xs)) }
         // While only the reasoning shows, its own title already says "Pensando".
@@ -298,7 +301,8 @@ private fun ReplyActions(vm: ChatViewModel, m: ChatMessage) {
     val cut = m.cut.value
     val speed = vm.speed.value
     Column(Modifier.fillMaxWidth()) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Dim.xs)) {
+        // Moved left by the padding of the button, so the icon lines up with the answer.
+        FlowRow(Modifier.offset(x = -Dim.s), horizontalArrangement = Arrangement.spacedBy(Dim.xs)) {
             if (canCopy) ActionButton(Icons.Rounded.ContentCopy, if (copied) "Copiado" else "Copiar", live = true) {
                 // Only the answer: the reasoning stays out of the clipboard.
                 scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("resposta", Thinking.answer(m.text.value)))) }
@@ -307,8 +311,8 @@ private fun ReplyActions(vm: ChatViewModel, m: ChatMessage) {
             ActionButton(Icons.Rounded.Refresh, "Refazer") { vm.retry() }
             if (cut) ActionButton(Icons.Rounded.PlayArrow, "Continuar") { vm.continueReply() }
         }
-        if (cut) Text("A resposta parou antes do fim.", Modifier.padding(start = Dim.s), style = Type.caption, color = p.label2)
-        if (speed != null) Text(speed, Modifier.padding(start = Dim.s), style = Type.caption, color = p.label2)
+        if (cut) Text("A resposta parou antes do fim.", Modifier.padding(start = Dim.xs), style = Type.caption, color = p.label2)
+        if (speed != null) Text(speed, Modifier.padding(start = Dim.xs), style = Type.caption, color = p.label2)
     }
 }
 
@@ -343,25 +347,30 @@ fun ChatComposer(vm: ChatViewModel) {
     val generating by vm.generating
     var text by vm.draft
     val sendSource = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(28.dp)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = Dim.s)) {
         Row(
-            Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(28.dp)).padding(start = Dim.l, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            Modifier.fillMaxWidth().liquidGlass(shape).border(1.dp, p.controlEdge, shape).padding(end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            Box(Modifier.weight(1f).heightIn(min = Dim.touch).padding(vertical = 13.dp), contentAlignment = Alignment.CenterStart) {
-                if (text.isEmpty()) Text("Escreva sua pergunta", Modifier.clearAndSetSemantics {}, style = Type.body, color = p.label2)
-                BasicTextField(
-                    value = text, onValueChange = { text = it },
-                    textStyle = Type.body.copy(color = p.label),
-                    cursorBrush = SolidColor(p.accent),
-                    // Enter breaks the line; the field grows up to six lines and then scrolls.
-                    maxLines = 6,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.fillMaxWidth()
-                        .onFocusChanged { if (it.isFocused) vm.warmUp() }
-                        .semantics { if (text.isEmpty()) contentDescription = "Escreva sua pergunta" },
-                )
-            }
+            BasicTextField(
+                value = text, onValueChange = { text = it },
+                textStyle = Type.body.copy(color = p.label),
+                cursorBrush = SolidColor(p.accent),
+                // Enter breaks the line; the field grows up to six lines and then scrolls.
+                maxLines = 6,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                modifier = Modifier.weight(1f)
+                    .onFocusChanged { if (it.isFocused) vm.warmUp() }
+                    .semantics { if (text.isEmpty()) contentDescription = "Escreva sua pergunta" },
+                // The whole capsule takes the tap, not only the line of text.
+                decorationBox = { field ->
+                    Box(Modifier.fillMaxWidth().heightIn(min = Dim.touch).padding(start = Dim.l, top = 13.dp, bottom = 13.dp), contentAlignment = Alignment.CenterStart) {
+                        if (text.isEmpty()) Text("Escreva sua pergunta", Modifier.clearAndSetSemantics {}, style = Type.body, color = p.label2)
+                        field()
+                    }
+                },
+            )
             Spacer(Modifier.width(Dim.xs))
             val canSend = text.isNotBlank()
             Box(

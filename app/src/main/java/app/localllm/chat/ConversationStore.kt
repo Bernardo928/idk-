@@ -62,8 +62,9 @@ class ConversationStore(
         val old = (File(filesDir, "models").listFiles().orEmpty().map { "model-${it.name}" to File(it, "chat.json") } +
             File(filesDir, "cloud_chats").listFiles().orEmpty().map { "cloud-${it.nameWithoutExtension}" to it })
             .filter { it.second.isFile && it.second.name.endsWith(".json") }
-        for ((id, f) in old) {
-            val msgs = readMessages(f) ?: continue // unreadable: leave it, never lose it
+        // One at a time: a full phone must not stop the app from opening. What failed stays for the next time.
+        for ((id, f) in old) runCatching {
+            val msgs = readMessages(f) ?: return@runCatching // unreadable: leave it, never lose it
             if (msgs.isNotEmpty()) saveLocked(id, msgs, f.lastModified())
             f.delete()
         }

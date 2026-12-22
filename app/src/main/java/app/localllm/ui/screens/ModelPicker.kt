@@ -84,6 +84,6 @@ private fun PickerRow(
             Text(title, style = Type.body.copy(fontWeight = FontWeight.Medium), color = p.label)
             Text(subtitle, style = Type.footnote, color = p.label2)
         }
-        if (selected) Icon(Icons.Rounded.Check, "Em uso", tint = p.label)
+        if (selected) Icon(Icons.Rounded.Check, null, tint = p.label)
     }
 }

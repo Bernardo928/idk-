@@ -64,7 +64,10 @@ class LlamaCppEngine(nativeLibDir: String, safeCpu: Boolean = false) : LlmEngine
                 } finally { progress.cancelAndJoin() }
                 when (rc) {
                     0 -> Unit
-                    3 -> return@launch fail("Esta mensagem é longa demais para esta IA. Divida em partes menores.")
+                    3 -> return@launch fail(
+                        if (req.prefill.isEmpty()) "Esta mensagem é longa demais para esta IA. Divida em partes menores."
+                        else "Esta resposta já chegou ao tamanho máximo. Peça o resto em uma nova conversa, em partes menores."
+                    )
                     4 -> { channel.close(); return@launch } // the collector is already gone
                     else -> return@launch fail("A IA não conseguiu ler a mensagem. Tente enviar de novo.")
                 }

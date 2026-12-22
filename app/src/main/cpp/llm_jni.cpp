@@ -197,8 +197,7 @@ bool rm_tail(llama_pos p) {
 }
 
 void forget_checkpoint() {
-    g_ckpt.n = -1;
-    g_ckpt.data = {};
+    g_ckpt = Checkpoint();  // assigning a new one gives its memory back, clearing the vector would not
 }
 
 void clear_memory() {
@@ -539,11 +538,16 @@ JNI_FN(jint, nativeStartTurn)(JNIEnv *env, jobject, jobjectArray jroles, jobject
         }
     }
 
-    // Room for the reply: half the context at most. A conversation that does not fit loses its
-    // oldest messages, never the system message nor the last one.
+    // Room for the reply: half the context at most. When a cut reply goes on, the part already
+    // written has used some of it. A conversation that does not fit loses its oldest messages,
+    // never the system message nor the last one.
     const int sys = msgs[0].role == "system" ? 1 : 0;
     const int last = n - 1;
-    const int reserve = std::max(1, std::min<int>(n_predict, g_n_ctx / 2));
+    int reserve = std::max(1, std::min<int>(n_predict, g_n_ctx / 2));
+    if (!prefill.empty()) {
+        const int written = (int) common_tokenize(llama_model_get_vocab(g_model), prefill, false, false).size();
+        reserve = std::max(std::min(reserve, g_n_ctx / 8), reserve - written);
+    }
     const int limit = g_n_ctx - OVERFLOW_HEADROOM - reserve;
     auto view = [&](int k) {
         std::vector<common_chat_msg> v;
@@ -688,6 +692,8 @@ JNI_FN(jdoubleArray, nativeBench)(JNIEnv *env, jobject, jint pp, jint tg, jint r
     reps = std::max(1, std::min<int>(reps, 10));
     const int n_vocab = llama_vocab_n_tokens(llama_model_get_vocab(g_model));
     std::vector<double> pps, tgs;
+    // However this ends (cancelled too), its made-up tokens must not stay in the memory.
+    struct Cleanup { ~Cleanup() { reset_state(); } } cleanup;
     common_batch batch(g_context);
     for (int r = 0; r < reps; r++) {
         reset_state();
@@ -708,7 +714,6 @@ JNI_FN(jdoubleArray, nativeBench)(JNIEnv *env, jobject, jint pp, jint tg, jint r
         pps.push_back(pp / std::max(1e-9, (t1 - t0) / 1e6));
         tgs.push_back(tg / std::max(1e-9, (t2 - t1) / 1e6));
     }
-    reset_state();
     auto mean_sd = [](const std::vector<double> &v, double &m, double &sd) {
         m = 0; for (double x : v) m += x; m /= v.size();
         sd = 0; for (double x : v) sd += (x - m) * (x - m);

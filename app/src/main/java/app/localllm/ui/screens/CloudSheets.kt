@@ -137,14 +137,16 @@ fun CloudSheet(
                 "A chave é um código que a empresa te dá, como uma senha. Ela fica guardada só neste celular.",
                 style = Type.subhead, color = p.label2, modifier = pad.padding(top = Dim.xs, bottom = Dim.s),
             )
-            val hang = Type.subhead.copy(textIndent = TextIndent(0.sp, 18.sp))
             listOf(
                 "Abra o site ${provider.fromCompany} (botão abaixo) e entre na sua conta. Se não tiver, crie uma.",
                 "Procure a parte de chaves de acesso (o nome pode vir em inglês: keys) e crie uma chave nova.",
                 "Copie a chave e cole no campo abaixo.",
                 "Toque em Conectar. A chave é testada na hora.",
             ).forEachIndexed { i, step ->
-                Text("${i + 1}. $step", style = hang, color = p.label, modifier = pad.padding(vertical = 2.dp))
+                Row(pad.padding(vertical = 2.dp)) {
+                    Text("${i + 1}.", style = Type.subhead, color = p.label, modifier = Modifier.widthIn(min = 20.dp))
+                    Text(step, style = Type.subhead, color = p.label)
+                }
             }
             LinkButton(
                 "Abrir o site ${provider.fromCompany}", { uri.openUri("https://${provider.keyUrl}") },
@@ -155,7 +157,7 @@ fun CloudSheet(
                 Field(
                     key, { key = it },
                     if (connected) "Chave salva. Cole outra para trocar" else "Cole a chave aqui",
-                    Modifier.weight(1f), secret = !shown,
+                    Modifier.weight(1f), secret = true, reveal = shown,
                 )
                 PlainIconButton(
                     if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
@@ -185,6 +187,7 @@ fun CloudSheet(
                         if (error == null) key = ""
                     }
                 },
+                if (connected) Modifier else Modifier.fillMaxWidth(),
                 enabled = !busy,
             )
             if (connected) TintedButton("Desconectar", { vm.disconnect(provider); close() })
@@ -219,7 +222,7 @@ fun CloudSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(id, style = Type.body, color = p.label, modifier = Modifier.weight(1f))
-                        if (on) Icon(Icons.Rounded.Check, "Em uso", tint = p.label)
+                        if (on) Icon(Icons.Rounded.Check, null, tint = p.label)
                     }
                 }
             }

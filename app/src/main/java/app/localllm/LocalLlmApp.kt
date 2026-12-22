@@ -44,7 +44,7 @@ open class LocalLlmApp : Application() {
         CrashReport.install(this)
         appScope.launch {
             // Scans the model folders and reads the CPU: disk work that must not hold the first frame.
-            settings.decideAdvanced(usedBefore = models.installed.value.isNotEmpty())
+            settings.decideAdvanced(usedBefore = models.installed.value.isNotEmpty() || cloud.configs.value.isNotEmpty())
             engines
             warm = true
         }

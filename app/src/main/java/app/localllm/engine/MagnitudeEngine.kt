@@ -2,7 +2,7 @@ package app.localllm.engine
 
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.json.*
 import java.io.File
@@ -38,9 +38,9 @@ class MagnitudeEngine(private val nativeLibDir: String, private val cacheDir: Fi
         process = pb.start()
         // Wait until /health answers (kernel tuning on first load can take a while).
         val deadline = System.currentTimeMillis() + 180_000
-        while (System.currentTimeMillis() < deadline) {
+        while (!runCatching { get("/health") == 200 }.getOrDefault(false)) {
             if (process?.isAlive != true) throw EngineException("Magnitude encerrou ao carregar o modelo.")
-            if (runCatching { get("/health") == 200 }.getOrDefault(false)) break
+            if (System.currentTimeMillis() > deadline) { unload(); throw EngineException("Magnitude demorou demais para abrir.") }
             delay(500)
         }
     }
@@ -51,7 +51,7 @@ class MagnitudeEngine(private val nativeLibDir: String, private val cacheDir: Fi
             responseCode.also { disconnect() }
         }
 
-    override fun generate(req: GenRequest): Flow<GenEvent> = flow {
+    override fun generate(req: GenRequest): Flow<GenEvent> = channelFlow {
         val msgs = buildJsonArray {
             req.messages.forEach { add(buildJsonObject { put("role", it.role); put("content", it.content) }) }
             if (req.prefill.isNotEmpty()) add(buildJsonObject { put("role", "assistant"); put("content", req.prefill) })
@@ -62,13 +62,16 @@ class MagnitudeEngine(private val nativeLibDir: String, private val cacheDir: Fi
         }.toString()
         val conn = (URL("http://127.0.0.1:$port/v1/chat/completions").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; doOutput = true
+            connectTimeout = 5_000; readTimeout = 120_000
             setRequestProperty("Content-Type", "application/json")
         }
-        conn.outputStream.use { it.write(body.toByteArray()) }
         var n = 0
         var reason = FinishReason.END
         val t0 = System.nanoTime()
+        // "Parar" closes the connection: a read that waits for the next word ends at once.
+        val closer = launch { try { awaitCancellation() } finally { conn.disconnect() } }
         try {
+            conn.outputStream.use { it.write(body.toByteArray()) }
             conn.inputStream.bufferedReader().useLines { lines ->
                 for (line in lines) {
                     currentCoroutineContext().ensureActive()
@@ -79,13 +82,16 @@ class MagnitudeEngine(private val nativeLibDir: String, private val cacheDir: Fi
                         .getOrNull() ?: continue
                     if (choice["finish_reason"]?.jsonPrimitive?.contentOrNull == "length") reason = FinishReason.LENGTH
                     val piece = choice["delta"]?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull
-                    if (!piece.isNullOrEmpty()) { n++; emit(GenEvent.Text(piece)) }
+                    if (!piece.isNullOrEmpty()) { n++; send(GenEvent.Text(piece)) }
                 }
             }
+        } catch (e: java.io.IOException) {
+            ensureActive() // the error is only the connection closed by "Parar"
+            throw EngineException("A IA parou por um erro. Toque em Refazer para tentar de novo.")
         } finally {
-            conn.disconnect()
+            closer.cancel()
         }
-        emit(GenEvent.Done(reason, n, n / ((System.nanoTime() - t0) / 1e9).coerceAtLeast(0.001)))
+        send(GenEvent.Done(reason, n, n / ((System.nanoTime() - t0) / 1e9).coerceAtLeast(0.001)))
     }.flowOn(Dispatchers.IO)
 
     override suspend fun unload() = withContext(Dispatchers.IO) {

@@ -1,5 +1,6 @@
 package app.localllm.ui.components
 
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -132,7 +133,8 @@ fun Expandable(
 fun SheetHeader(title: String, onClose: () -> Unit) {
     val p = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().padding(start = Dim.xl, end = Dim.s, top = Dim.s),
+        // A screen reader says the title when the sheet opens.
+        Modifier.fillMaxWidth().semantics { paneTitle = title }.padding(start = Dim.xl, end = Dim.s, top = Dim.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, Modifier.weight(1f).semantics { heading() }, style = Type.title3, color = p.label)

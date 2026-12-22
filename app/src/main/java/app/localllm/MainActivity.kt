@@ -1,5 +1,7 @@
 package app.localllm
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.TextStyle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.drawable.ColorDrawable
@@ -343,14 +345,17 @@ internal fun TabBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
         val measurer = rememberTextMeasurer()
         val density = LocalDensity.current
         val cell = constraints.maxWidth / tabs.size
-        val showNames = remember(tabs, cell, density) {
-            tabs.all { measurer.measure(it.label, Type.caption2, softWrap = false, maxLines = 1).size.width <= cell - with(density) { 8.dp.toPx() } }
+        // Five names do not fit a small phone at the usual size, but do at one size less (what a tab bar on iOS uses).
+        val nameStyle = remember(tabs, cell, density) {
+            listOf(Type.caption2, Type.caption2.copy(fontSize = 10.sp)).firstOrNull { st ->
+                tabs.all { measurer.measure(it.label, st, softWrap = false, maxLines = 1).size.width <= cell - with(density) { 8.dp.toPx() } }
+            }
         }
         Layout(
             content = {
                 Box(Modifier.layoutId(PillId).testTag("tab-pill").clip(shape).background(pillColor))
                 shown.forEach { t ->
-                    key(t) { TabCell(t, t == selected, showNames, t in tabs, { share[t.ordinal].value }) { onSelect(t) } }
+                    key(t) { TabCell(t, t == selected, nameStyle, t in tabs, { share[t.ordinal].value }) { onSelect(t) } }
                 }
             },
             modifier = Modifier.fillMaxSize().selectableGroup(),
@@ -378,7 +383,7 @@ internal fun TabBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
 }
 
 @Composable
-private fun TabCell(t: Tab, selected: Boolean, showName: Boolean, enabled: Boolean, alpha: () -> Float, onClick: () -> Unit) {
+private fun TabCell(t: Tab, selected: Boolean, name: TextStyle?, enabled: Boolean, alpha: () -> Float, onClick: () -> Unit) {
     val p = LocalPalette.current
     val color = if (selected) p.label else p.label2
     Column(
@@ -388,15 +393,15 @@ private fun TabCell(t: Tab, selected: Boolean, showName: Boolean, enabled: Boole
             .semantics(mergeDescendants = true) {
                 this.selected = selected
                 role = Role.Tab
-                if (!showName) contentDescription = t.label
+                if (name == null) contentDescription = t.label
             },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Icon(if (selected) t.on else t.off, null, tint = color, modifier = Modifier.size(24.dp))
-        if (showName) {
+        if (name != null) {
             Spacer(Modifier.height(2.dp))
-            Text(t.label, style = Type.caption2, color = color, maxLines = 1)
+            Text(t.label, style = name, color = color, maxLines = 1)
         }
     }
 }

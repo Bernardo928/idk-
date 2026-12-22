@@ -88,7 +88,9 @@ class EngineManager(
 
     /** Opens the model ahead of time (the person started typing). Failures show up in [state] only. */
     suspend fun warmUp(model: InstalledModel, s: AppSettings) = withContext(Dispatchers.Default) {
-        mutex.withLock { try { load(model, s, params(model.id)) } catch (_: EngineException) { } }
+        mutex.withLock {
+            try { load(model, s, params(model.id)) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
         Unit
     }
 
@@ -122,6 +124,7 @@ class EngineManager(
                 engine.load(LoadConfig(repo.ggufOf(model).absolutePath, ctx, threads(s), lite))
             } catch (e: Exception) {
                 _state.value = EngineState.Error(model.id, e.message ?: "Erro ao carregar")
+                CrashReport.note(NOTHING_OPEN)
                 throw e
             }
             current = engine
@@ -148,6 +151,8 @@ class EngineManager(
             current?.unload()
             current = null; loadedKey = null
             _state.value = EngineState.Empty
+            // From here on the AI has nothing to do with a closing: Android ends idle apps all the time.
+            CrashReport.note(NOTHING_OPEN)
         }
     }
 
@@ -162,5 +167,7 @@ class EngineManager(
     companion object {
         /** Extra room for the reasoning when "Pensar antes de responder" is on. */
         const val THINK_TOKENS = 1024
+
+        private const val NOTHING_OPEN = "Nenhuma IA aberta."
     }
 }

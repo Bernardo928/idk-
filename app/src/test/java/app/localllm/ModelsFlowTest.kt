@@ -3,6 +3,7 @@ package app.localllm
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasAnyAncestor
@@ -356,15 +357,15 @@ class ModelsFlowTest {
         showCloud(Provider.CLAUDE) { _, _, _ -> null }
         compose.onNodeWithText("saem do celular", substring = true).assertIsDisplayed()
         compose.onNodeWithText("como uma senha", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("1. ", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("2. ", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("1.").assertIsDisplayed()
+        compose.onNodeWithText("2.").assertIsDisplayed()
         compose.onNodeWithText("Abrir o site da Anthropic").assertIsDisplayed()
         compose.onAllNodesWithText("Endereço", substring = true).assertCountEquals(0)
         assertNoJargon("nuvem")
         shots.save("nuvem_claude")
 
         // What the screen reader and the screen get is the masked text; the raw one is only the field's input.
-        fun spoken() = compose.onNodeWithContentDescription("Cole a chave aqui").fetchSemanticsNode()
+        fun spoken() = compose.onNode(hasSetTextAction()).fetchSemanticsNode()
             .config[SemanticsProperties.EditableText].text
         compose.onNodeWithContentDescription("Cole a chave aqui").performTextInput("sk-ant-segredo")
         assertFalse(spoken().contains("segredo"))

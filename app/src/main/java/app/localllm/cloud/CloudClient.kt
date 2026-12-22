@@ -10,11 +10,13 @@ import com.anthropic.models.beta.messages.BetaStopReason
 import com.anthropic.models.beta.messages.BetaThinkingConfigAdaptive
 import com.anthropic.models.beta.messages.MessageCreateParams
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -72,7 +74,7 @@ class CloudClient(private val store: CloudStore) {
             try {
                 val b = MessageCreateParams.builder()
                     .model(model)
-                    .maxTokens(64000L)
+                    .maxTokens(32000L) // the most every Claude accepts, and far more than a chat answer needs
                     .system(system)
                 history.forEach { (role, text) ->
                     if (text.isBlank()) return@forEach
@@ -128,7 +130,7 @@ class CloudClient(private val store: CloudStore) {
 
     // --- OpenAI format (ChatGPT, Gemini, OpenRouter, Groq, Ollama server) ---
 
-    private fun openAiStream(target: CloudTarget, system: String, history: List<Pair<String, String>>, user: String) = flow {
+    private fun openAiStream(target: CloudTarget, system: String, history: List<Pair<String, String>>, user: String) = channelFlow {
         val messages = buildJsonArray {
             add(buildJsonObject { put("role", "system"); put("content", system) })
             history.forEach { (role, text) ->
@@ -141,7 +143,11 @@ class CloudClient(private val store: CloudStore) {
             put("stream", true)
             put("messages", messages)
         }.toString()
-        http(target.provider, "POST", "/chat/completions", body).useLines { lines ->
+        // "Parar" closes the connection, even while the service is silent, so it stops writing (and charging).
+        var closer: Job? = null
+        try { http(target.provider, "POST", "/chat/completions", body) { conn ->
+            closer = launch { try { awaitCancellation() } finally { conn.disconnect() } }
+        }.useLines { lines ->
             var inThinking = false
             for (line in lines) {
                 currentCoroutineContext().ensureActive()
@@ -154,20 +160,23 @@ class CloudClient(private val store: CloudStore) {
                 // Some servers (Ollama, OpenRouter, DeepSeek) send reasoning in its own field.
                 val reasoning = (delta["reasoning_content"] ?: delta["reasoning"])?.jsonPrimitive?.contentOrNull
                 if (!reasoning.isNullOrEmpty()) {
-                    if (!inThinking) { emit("<think>"); inThinking = true }
-                    emit(reasoning)
+                    if (!inThinking) { send("<think>"); inThinking = true }
+                    send(reasoning)
                 }
                 val text = delta["content"]?.jsonPrimitive?.contentOrNull
                 if (!text.isNullOrEmpty()) {
-                    if (inThinking) { emit("</think>\n"); inThinking = false }
-                    emit(text)
+                    if (inThinking) { send("</think>\n"); inThinking = false }
+                    send(text)
                 }
             }
-            if (inThinking) emit("</think>\n")
-        }
+            if (inThinking) send("</think>\n")
+        } } catch (e: Exception) {
+            ensureActive() // the error is only the connection closed by "Parar"
+            throw if (e is IOException) CloudException(netMessage(e, target.provider)) else e
+        } finally { closer?.cancel() }
     }.flowOn(Dispatchers.IO)
 
-    private fun http(p: Provider, method: String, path: String, body: String?): java.io.BufferedReader {
+    private fun http(p: Provider, method: String, path: String, body: String?, onOpen: (HttpURLConnection) -> Unit = {}): java.io.BufferedReader {
         val base = store.baseUrl(p)
         if (!CloudStore.isAllowedUrl(base)) throw CloudException("Endereço não permitido. Use https, ou http só na rede local.")
         val conn = try {
@@ -177,6 +186,7 @@ class CloudClient(private val store: CloudStore) {
                 readTimeout = 120_000
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Accept", if (body != null) "text/event-stream" else "application/json")
+                onOpen(this)
                 store.key(p)?.let { setRequestProperty("Authorization", "Bearer $it") }
                 if (body != null) { doOutput = true; outputStream.use { it.write(body.toByteArray()) } }
             }
