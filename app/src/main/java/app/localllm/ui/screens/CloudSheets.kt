@@ -144,7 +144,7 @@ fun CloudSheet(
                 "Toque em Conectar. A chave é testada na hora.",
             ).forEachIndexed { i, step ->
                 Row(pad.padding(vertical = 2.dp)) {
-                    Text("${i + 1}.", style = Type.subhead, color = p.label, modifier = Modifier.widthIn(min = 20.dp))
+                    Text("${i + 1}.", style = Type.subhead, color = p.label, modifier = Modifier.padding(end = Dim.xs).widthIn(min = 16.dp))
                     Text(step, style = Type.subhead, color = p.label)
                 }
             }
