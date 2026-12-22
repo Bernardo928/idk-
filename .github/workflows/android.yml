@@ -55,10 +55,8 @@ jobs:
           name: magnitude-android-arm64
           path: app/src/main/jniLibs/arm64-v8a
 
-      # Sem secrets: usa uma keystore gerada no CI e guardada em cache, para que
-      # builds seguidos tenham a MESMA assinatura (atualizar sem desinstalar).
-      # O cache expira após 7 dias sem uso; para assinatura estável de verdade,
-      # configure os secrets ANDROID_KEYSTORE_*.
+      # The key of the versions already published was created here and still lives only in this cache,
+      # which GitHub deletes after 7 days without use. Remove this step once signing/ci.jks.enc exists.
       - name: CI keystore cache
         uses: actions/cache@v6
         with:
@@ -67,34 +65,8 @@ jobs:
 
       - name: Signing key
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            {
-              echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks"
-              echo "ANDROID_KEYSTORE_PASSWORD=$KS_PASS"
-              echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
-              echo "ANDROID_KEY_PASSWORD=$KEY_PASS"
-            } >> "$GITHUB_ENV"
-          else
-            ks="$HOME/.ci-signing/ci.jks"
-            if [ ! -f "$ks" ]; then
-              mkdir -p "$(dirname "$ks")"
-              keytool -genkeypair -keystore "$ks" -storepass localllm-ci -keypass localllm-ci \
-                -alias ci -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=LocalLLM CI"
-            fi
-            echo "::warning::Sem secrets de assinatura: APK assinado com chave de CI (não use para distribuir)."
-            {
-              echo "ANDROID_KEYSTORE_PATH=$ks"
-              echo "ANDROID_KEYSTORE_PASSWORD=localllm-ci"
-              echo "ANDROID_KEY_ALIAS=ci"
-              echo "ANDROID_KEY_PASSWORD=localllm-ci"
-            } >> "$GITHUB_ENV"
-          fi
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: tools/signing-key.sh
 
       - name: Unit tests
         run: ./gradlew --no-configuration-cache :app:testDebugUnitTest
