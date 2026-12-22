@@ -1,271 +1,335 @@
 package app.localllm.ui.screens
 
+import android.content.ClipData
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.localllm.LocalBottomBar
 import app.localllm.chat.ChatMessage
+import app.localllm.chat.ChatPhase
 import app.localllm.chat.ChatViewModel
 import app.localllm.chat.Thinking
-import app.localllm.engine.EngineState
-import app.localllm.LocalBottomBar
+import app.localllm.cloud.CloudTarget
 import app.localllm.models.ModelsViewModel
 import app.localllm.ui.components.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.text.font.FontWeight
 import app.localllm.ui.theme.Dim
 import app.localllm.ui.theme.LocalPalette
 import app.localllm.ui.theme.Type
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
+
+/** Test seam: names each part of the chat when it is composed, to prove what a growing reply redraws. */
+internal var composeProbe: ((String) -> Unit)? = null
+
+internal val SUGGESTIONS = listOf(
+    "Escreva uma mensagem de aniversário para minha mãe",
+    "Explique como funciona a poupança, sem termos difíceis",
+    "Sugira um jantar fácil com arroz, ovo e tomate",
+    "Ajude a escrever um e-mail pedindo folga no trabalho",
+)
+
+private const val DISCLAIMER = "A IA pode errar. Confira o que for importante."
 
 @Composable
 fun ChatScreen(vm: ChatViewModel, models: ModelsViewModel, openModels: () -> Unit) {
-    val p = LocalPalette.current
+    composeProbe?.invoke("ChatScreen")
     val active by vm.activeModel.collectAsStateWithLifecycle()
     val cloud by vm.activeCloud.collectAsStateWithLifecycle()
-    val engine by vm.engineState.collectAsStateWithLifecycle()
     val generating by vm.generating
-    val listState = rememberLazyListState()
-    val sheets = LocalSheets.current
-    val menuAnchor = rememberAnchor()
-    val titleAnchor = rememberAnchor()
-    val openPicker = { a: Anchor -> sheets.open(a.rect) { close -> ModelPicker(vm, close, openModels) } }
-
-    // Follow the newest message while it grows.
-    val lastText = vm.messages.lastOrNull()?.text?.value
-    LaunchedEffect(vm.messages.size, lastText?.length) {
-        if (vm.messages.isNotEmpty()) listState.scrollToItem(vm.messages.lastIndex, Int.MAX_VALUE / 2)
+    // The screen stays on while the AI writes: a long answer can take minutes.
+    val view = LocalView.current
+    DisposableEffect(generating) {
+        view.keepScreenOn = generating
+        onDispose { view.keepScreenOn = false }
     }
 
     Column(Modifier.fillMaxSize()) {
-        // Header: menu (models) on the left, model name centered, new chat on the right.
-        Box(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = Dim.m)) {
-            GlassIconButton(
-                Icons.Rounded.Menu, "Escolher modelo", { openPicker(menuAnchor) },
-                Modifier.align(Alignment.CenterStart).anchor(menuAnchor),
-            )
-            Row(
-                Modifier.align(Alignment.Center).anchor(titleAnchor).clip(CircleShape)
-                    .springClick(pressedScale = 0.94f) { openPicker(titleAnchor) }
-                    .padding(horizontal = Dim.m, vertical = Dim.s),
-                verticalAlignment = Alignment.CenterVertically,
+        val title = cloud?.model ?: active?.spec?.name
+        if (title == null) {
+            Welcome(models, openModels)
+        } else {
+            ChatHeader(vm, title, if (cloud != null) "na nuvem" else "no celular", openModels)
+            ChatBody(vm, cloud)
+        }
+    }
+}
+
+@Composable
+private fun ChatHeader(vm: ChatViewModel, title: String, where: String, openModels: () -> Unit) {
+    composeProbe?.invoke("Header")
+    val p = LocalPalette.current
+    val sheets = LocalSheets.current
+    val listAnchor = rememberAnchor()
+    val titleAnchor = rememberAnchor()
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = Dim.m),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GlassIconButton(
+            Icons.Rounded.History, "Conversas",
+            { sheets.open(listAnchor.rect) { close -> ConversationsSheet(vm, close) } },
+            Modifier.anchor(listAnchor),
+        )
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.anchor(titleAnchor).clip(RoundedCornerShape(Dim.radiusS))
+                    .springClick(pressedScale = 0.96f) { sheets.open(titleAnchor.rect) { close -> ModelPicker(vm, close, openModels) } }
+                    .semantics(mergeDescendants = true) { role = Role.Button }
+                    .heightIn(min = Dim.touch).padding(horizontal = Dim.m, vertical = Dim.xs),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        cloud?.model ?: active?.spec?.name ?: "Chat", style = Type.headline, color = p.label,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp),
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (cloud != null) {
-                            Icon(Icons.Rounded.Cloud, null, tint = p.label2, modifier = Modifier.size(12.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("${cloud!!.provider.label} · na nuvem", style = Type.caption, color = p.label2)
-                        } else active?.let {
-                            StatusDot(engine, it.id)
-                            Spacer(Modifier.width(5.dp))
-                            Text(it.quant.type + " · no celular", style = Type.caption, color = p.label2)
-                        }
-                    }
+                Text(title, style = Type.headline, color = p.label, textAlign = TextAlign.Center, maxLines = 2)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(where, style = Type.caption, color = p.label2)
+                    Icon(Icons.Rounded.ExpandMore, "Escolher outra IA", tint = p.label2, modifier = Modifier.size(16.dp))
                 }
             }
-            if (vm.messages.isNotEmpty()) {
-                GlassIconButton(Icons.Rounded.EditNote, "Nova conversa", vm::clear, Modifier.align(Alignment.CenterEnd))
-            }
         }
+        // A new conversation only makes sense once this one has something in it.
+        if (vm.messages.isNotEmpty()) GlassIconButton(Icons.Rounded.EditNote, "Nova conversa", vm::newChat)
+        else Spacer(Modifier.size(Dim.touch))
+    }
+}
 
-        if (active == null && cloud == null) {
-            EmptyState(openModels)
-            return@Column
-        }
+@Composable
+private fun ChatBody(vm: ChatViewModel, cloud: CloudTarget?) {
+    composeProbe?.invoke("ChatBody")
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var follow by remember { mutableStateOf(true) }
+    // The footer is the last item: asking for a far offset past it lands at the very end.
+    val toEnd = remember(listState) { { listState.requestScrollToItem(vm.messages.size, Int.MAX_VALUE / 2) } }
+    // The person stopped scrolling: follow the end of the answer only if they are looking at it.
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.drop(1).filter { !it }.collect { follow = !listState.canScrollForward }
+    }
+    LaunchedEffect(vm.messages.size) { follow = true; toEnd() }
+    val grow = remember(listState) { { if (follow) toEnd() } }
 
-        Box(Modifier.weight(1f)) {
-            if (vm.messages.isEmpty()) {
-                Column(
-                    Modifier.align(Alignment.Center).padding(Dim.xxl).padding(bottom = LocalBottomBar.current),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(
-                        if (cloud != null) Icons.Rounded.Cloud else Icons.Rounded.AutoAwesome, null,
-                        tint = p.label, modifier = Modifier.size(40.dp),
-                    )
-                    Spacer(Modifier.height(Dim.l))
-                    Text(
-                        if (cloud != null) "Conversando na nuvem" else "Tudo roda no seu celular",
-                        style = Type.title3, color = p.label, textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(Dim.xs))
-                    Text(
-                        if (cloud != null) "As mensagens vão para ${cloud!!.provider.label}. Para ficar offline, escolha um modelo local."
-                        else "Funciona sem internet. Nada do que você escreve sai do aparelho.",
-                        style = Type.subhead, color = p.label2, textAlign = TextAlign.Center,
-                    )
-                }
-            }
+    Box(Modifier.fillMaxSize()) {
+        if (vm.messages.isEmpty()) {
+            EmptyChat(cloud) { vm.send(it) }
+        } else {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = Dim.l, end = Dim.l, top = Dim.s, bottom = Dim.m + LocalBottomBar.current),
                 verticalArrangement = Arrangement.spacedBy(Dim.m),
             ) {
-                items(vm.messages, key = { it.id }, contentType = { it.role }) { m -> Bubble(m, generating && m === vm.messages.last()) }
-                item(key = "footer") {
-                    val err = vm.error.value
-                    val spd = vm.speed.value
-                    when {
-                        err != null -> Text(err, style = Type.footnote, color = p.red, modifier = Modifier.padding(Dim.s))
-                        engine is EngineState.Loading && cloud == null -> Text("Carregando modelo na memória…", style = Type.footnote, color = p.label2, modifier = Modifier.padding(Dim.s))
-                        spd != null && !generating -> Text(spd, style = Type.caption, color = p.label2, modifier = Modifier.padding(start = Dim.s))
-                    }
-                    if (vm.messages.isNotEmpty()) Text(
-                        "A IA pode errar. Confira informações importantes.",
-                        style = Type.caption, color = p.label3, textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(top = Dim.s),
-                    )
+                items(vm.messages, key = { it.id }, contentType = { it.role }) { m -> MessageItem(vm, m, grow) }
+                item(key = "footer") { ChatFooter(vm) }
+            }
+            if (!follow) {
+                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = LocalBottomBar.current + Dim.s)) {
+                    ToEndButton { follow = true; scope.launch { listState.scrollToItem(vm.messages.size, Int.MAX_VALUE / 2) } }
                 }
             }
         }
     }
 }
 
-/** Sheet listing the models on the phone and the connected cloud services. */
 @Composable
-private fun ModelPicker(vm: ChatViewModel, close: () -> Unit, openModels: () -> Unit) {
-    val p = LocalPalette.current
-    val installed by vm.installed.collectAsStateWithLifecycle()
-    val clouds by vm.cloudTargets.collectAsStateWithLifecycle()
-    val active by vm.activeModel.collectAsStateWithLifecycle()
-    val cloud by vm.activeCloud.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = Dim.l)) {
-        Text("Modelos", style = Type.title3, color = p.label, modifier = Modifier.padding(horizontal = Dim.xl))
-        if (installed.isNotEmpty()) PickerHeader("No celular")
-        installed.forEach { m ->
-            PickerRow(m.spec.name, "${m.quant.type} · ${Fmt.gb(m.quant.sizeBytes)}", Icons.Rounded.PhoneAndroid, cloud == null && m.id == active?.id) {
-                vm.selectModel(m.id); close()
-            }
-        }
-        if (clouds.isNotEmpty()) PickerHeader("Na nuvem")
-        clouds.forEach { t ->
-            PickerRow(t.model, t.provider.label, Icons.Rounded.Cloud, cloud?.key == t.key) { vm.selectModel(t.key); close() }
-        }
-        if (installed.isEmpty() && clouds.isEmpty()) Text(
-            "Nenhum modelo ainda.", style = Type.body, color = p.label2,
-            modifier = Modifier.padding(horizontal = Dim.xl, vertical = Dim.m),
-        )
-        Spacer(Modifier.height(Dim.m))
-        TintedButton("Gerenciar modelos", { close(); openModels() }, Modifier.fillMaxWidth().padding(horizontal = Dim.l))
-    }
-}
-
-@Composable
-private fun PickerHeader(text: String) {
-    Text(
-        text, style = Type.footnote.copy(fontWeight = FontWeight.SemiBold), color = LocalPalette.current.label3,
-        modifier = Modifier.padding(start = Dim.xl, top = Dim.l, bottom = Dim.xs),
-    )
-}
-
-@Composable
-private fun PickerRow(title: String, subtitle: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+private fun ToEndButton(onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).springClick(pressedScale = 0.96f, onClick = onClick)
-            .semantics { this.selected = selected }.padding(horizontal = Dim.xl, vertical = Dim.s),
+        Modifier.liquidGlass(CircleShape).springClick(pressedScale = 0.94f, onClick = onClick)
+            .semantics(mergeDescendants = true) { role = Role.Button }
+            .heightIn(min = Dim.touch).padding(horizontal = Dim.l),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = p.label2, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(Dim.m))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = Type.body.copy(fontWeight = FontWeight.Medium), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = Type.footnote, color = p.label2, maxLines = 1)
-        }
-        if (selected) Icon(Icons.Rounded.Check, "Em uso", tint = p.label)
+        Icon(Icons.Rounded.ArrowDownward, null, tint = p.label, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(Dim.xs))
+        Text("Ir para o fim", style = Type.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
     }
 }
 
 @Composable
-private fun StatusDot(state: EngineState, activeId: String?) {
+private fun EmptyChat(cloud: CloudTarget?, send: (String) -> Unit) {
     val p = LocalPalette.current
-    val (color, desc) = when {
-        state is EngineState.Ready && state.modelId == activeId -> p.green to "Modelo carregado"
-        state is EngineState.Loading -> Color(0xFFFF9F0A) to "Carregando"
-        state is EngineState.Error -> p.red to "Erro"
-        else -> p.label2 to "Não carregado"
-    }
-    Box(Modifier.size(8.dp).clip(CircleShape).background(color).semantics { contentDescription = desc })
-}
-
-@Composable
-private fun Bubble(m: ChatMessage, streaming: Boolean) {
-    val p = LocalPalette.current
-    val user = m.role == "user"
-    val raw = m.text.value
-    val (thinking, answer) = if (user) "" to raw else Thinking.split(raw)
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
-        if (thinking.isNotEmpty()) ThinkingBlock(thinking, inProgress = streaming && answer.isEmpty())
-        if (answer.isNotEmpty() || (streaming && thinking.isEmpty())) {
-            SelectionContainer {
-                // Hellius: the user's turn sits on a soft pill, the model's answer is plain text on the page.
-                Text(
-                    text = answer.ifEmpty { "…" },
-                    style = Type.body,
-                    color = p.label,
-                    modifier = if (user) Modifier
-                        .widthIn(max = 300.dp)
-                        .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
-                        .background(p.userBubble)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                    else Modifier.fillMaxWidth().padding(horizontal = Dim.xs),
-                )
-            }
-        }
-    }
-}
-
-/** Model reasoning, collapsed by default. */
-@Composable
-private fun ThinkingBlock(text: String, inProgress: Boolean) {
-    val p = LocalPalette.current
-    var open by remember { mutableStateOf(false) }
     Column(
-        Modifier.widthIn(max = 340.dp).padding(bottom = 6.dp).clip(RoundedCornerShape(12.dp)).background(p.fill)
-            .clickable(role = Role.Button) { open = !open }.padding(horizontal = 10.dp, vertical = 7.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(start = Dim.xl, end = Dim.xl, top = Dim.l, bottom = Dim.l + LocalBottomBar.current),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Psychology, null, tint = p.label2, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(if (inProgress) "Raciocinando…" else "Raciocínio", style = Type.footnote, color = p.label2)
-            Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, if (open) "Recolher" else "Expandir", tint = p.label2, modifier = Modifier.size(16.dp))
+        Icon(if (cloud != null) Icons.Rounded.Cloud else Icons.Rounded.AutoAwesome, null, tint = p.label, modifier = Modifier.size(36.dp))
+        Spacer(Modifier.height(Dim.m))
+        Text(
+            if (cloud != null) "Conversando na nuvem" else "Pergunte o que quiser",
+            Modifier.semantics { heading() }, style = Type.title3, color = p.label, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(Dim.xs))
+        Text(
+            if (cloud != null) "As mensagens saem do celular e vão para ${cloud.provider.label}. Escolha uma pergunta ou escreva a sua."
+            else "Tudo fica no seu celular e funciona sem internet. Escolha uma pergunta ou escreva a sua.",
+            style = Type.subhead, color = p.label2, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(Dim.l))
+        Column(verticalArrangement = Arrangement.spacedBy(Dim.s)) {
+            SUGGESTIONS.forEach { SuggestionChip(it, { send(it) }, Modifier.fillMaxWidth()) }
         }
-        if (open) Text(text, style = Type.footnote, color = p.label2, modifier = Modifier.padding(top = 4.dp))
     }
+}
+
+@Composable
+private fun MessageItem(vm: ChatViewModel, m: ChatMessage, onGrow: () -> Unit) {
+    val isLast = m === vm.messages.lastOrNull()
+    // Only the last message subscribes to the start and end of a reply.
+    val streaming = isLast && vm.generating.value
+    if (m.role == "user") UserBubble(m)
+    else Column(Modifier.fillMaxWidth()) {
+        Reply(m, streaming, vm.phase, onGrow)
+        if (isLast && !streaming && vm.error.value == null) ReplyActions(vm, m)
+    }
+}
+
+@Composable
+private fun UserBubble(m: ChatMessage) {
+    composeProbe?.invoke("UserBubble")
+    val p = LocalPalette.current
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        SelectionContainer {
+            Text(
+                m.text.value, style = Type.body, color = p.label,
+                modifier = Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
+                    .background(p.userBubble).padding(horizontal = 14.dp, vertical = 10.dp),
+            )
+        }
+    }
+}
+
+private fun ChatPhase.label() = when (this) {
+    ChatPhase.Idle -> ""
+    ChatPhase.Opening -> "Abrindo a IA"
+    is ChatPhase.Reading -> "Lendo sua mensagem"
+    ChatPhase.Thinking -> "Pensando"
+    ChatPhase.Writing -> "Escrevendo"
+}
+
+/** The one place that reads the text while it changes: the reasoning, the answer and the status line. */
+@Composable
+private fun Reply(m: ChatMessage, streaming: Boolean, phase: State<ChatPhase>, onGrow: () -> Unit) {
+    composeProbe?.invoke("Reply")
+    val p = LocalPalette.current
+    val raw = m.text.value
+    val (thinking, answer) = remember(raw) { Thinking.split(raw) }
+    if (streaming) {
+        val grow by rememberUpdatedState(onGrow)
+        LaunchedEffect(m) { snapshotFlow { m.text.value.length }.collect { grow() } }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        if (thinking.isNotEmpty()) ThinkingBlock(thinking, working = streaming && answer.isEmpty())
+        if (answer.isNotEmpty()) SelectionContainer { MarkdownText(answer, Modifier.fillMaxWidth().padding(horizontal = Dim.xs)) }
+        // While only the reasoning shows, its own title already says "Pensando".
+        if (streaming && !(thinking.isNotEmpty() && answer.isEmpty())) {
+            Text(
+                phase.value.label(), Modifier.padding(start = Dim.xs, top = Dim.xs).semantics { liveRegion = LiveRegionMode.Polite },
+                style = Type.caption, color = p.label2,
+            )
+        }
+    }
+}
+
+/** Reasoning, closed until the person opens it. */
+@Composable
+private fun ThinkingBlock(text: String, working: Boolean) {
+    val p = LocalPalette.current
+    Box(Modifier.fillMaxWidth().padding(bottom = Dim.s).clip(RoundedCornerShape(Dim.radiusS)).background(p.fill)) {
+        Expandable(if (working) "Pensando" else "Como a IA pensou") {
+            Text(text, Modifier.padding(start = Dim.l, end = Dim.l, bottom = Dim.m), style = Type.footnote, color = p.label2)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReplyActions(vm: ChatViewModel, m: ChatMessage) {
+    composeProbe?.invoke("Actions")
+    val p = LocalPalette.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { delay(2_000); copied = false } }
+    val canCopy = Thinking.answer(m.text.value).isNotBlank()
+    val cut = m.cut.value
+    val speed = vm.speed.value
+    Column(Modifier.fillMaxWidth()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Dim.xs)) {
+            if (canCopy) ActionButton(Icons.Rounded.ContentCopy, if (copied) "Copiado" else "Copiar", live = true) {
+                // Only the answer: the reasoning stays out of the clipboard.
+                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("resposta", Thinking.answer(m.text.value)))) }
+                copied = true
+            }
+            ActionButton(Icons.Rounded.Refresh, "Refazer") { vm.retry() }
+            if (cut) ActionButton(Icons.Rounded.PlayArrow, "Continuar") { vm.continueReply() }
+        }
+        if (cut) Text("A resposta parou antes do fim.", Modifier.padding(start = Dim.s), style = Type.caption, color = p.label2)
+        if (speed != null) Text(speed, Modifier.padding(start = Dim.s), style = Type.caption, color = p.label2)
+    }
+}
+
+@Composable
+private fun ActionButton(icon: ImageVector, label: String, live: Boolean = false, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.heightIn(min = Dim.touch).clip(CircleShape).springClick(pressedScale = 0.94f, onClick = onClick)
+            .semantics(mergeDescendants = true) { role = Role.Button; if (live) liveRegion = LiveRegionMode.Polite }
+            .padding(horizontal = Dim.m),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = p.label2, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(Dim.xs))
+        Text(label, style = Type.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
+    }
+}
+
+@Composable
+private fun ChatFooter(vm: ChatViewModel) {
+    val err = vm.error.value ?: return
+    Notice(
+        Icons.Rounded.ErrorOutline, "Não deu certo", err,
+        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    ) { TintedButton("Refazer", vm::retry, Modifier.padding(top = Dim.s)) }
 }
 
 /** The message field: a liquid-glass capsule floating over the conversation, above the tab bar. */
@@ -273,59 +337,47 @@ private fun ThinkingBlock(text: String, inProgress: Boolean) {
 fun ChatComposer(vm: ChatViewModel) {
     val p = LocalPalette.current
     val generating by vm.generating
-    var text by rememberSaveable { mutableStateOf("") }
+    var text by vm.draft
     val sendSource = remember { MutableInteractionSource() }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = Dim.s)
-            .liquidGlass(RoundedCornerShape(26.dp)).padding(start = Dim.l, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        Box(Modifier.weight(1f).heightIn(min = 40.dp).padding(vertical = 9.dp), contentAlignment = Alignment.CenterStart) {
-            if (text.isEmpty()) Text("Pergunte qualquer coisa", style = Type.body, color = p.label3)
-            BasicTextField(
-                value = text, onValueChange = { text = it },
-                textStyle = Type.body.copy(color = p.label),
-                cursorBrush = SolidColor(p.accent),
-                maxLines = 6,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Mensagem" },
-            )
-        }
-        Spacer(Modifier.width(Dim.s))
-        val canSend = text.isNotBlank()
-        Box(
-            Modifier.size(40.dp).slingshot(sendSource, 0.8f).clip(CircleShape)
-                .background(if (generating || canSend) p.accentFill else p.fill)
-                .clickable(sendSource, indication = null, enabled = generating || canSend, role = Role.Button) {
-                    if (generating) vm.stop() else { vm.send(text); text = "" }
-                },
-            contentAlignment = Alignment.Center,
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = Dim.s)) {
+        Row(
+            Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(28.dp)).padding(start = Dim.l, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.Bottom,
         ) {
-            Icon(
-                if (generating) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
-                contentDescription = if (generating) "Parar" else "Enviar",
-                tint = if (generating || canSend) p.onAccent else p.label3,
-            )
+            Box(Modifier.weight(1f).heightIn(min = Dim.touch).padding(vertical = 13.dp), contentAlignment = Alignment.CenterStart) {
+                if (text.isEmpty()) Text("Escreva sua pergunta", Modifier.clearAndSetSemantics {}, style = Type.body, color = p.label2)
+                BasicTextField(
+                    value = text, onValueChange = { text = it },
+                    textStyle = Type.body.copy(color = p.label),
+                    cursorBrush = SolidColor(p.accent),
+                    // Enter breaks the line; the field grows up to six lines and then scrolls.
+                    maxLines = 6,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth()
+                        .onFocusChanged { if (it.isFocused) vm.warmUp() }
+                        .semantics { if (text.isEmpty()) contentDescription = "Escreva sua pergunta" },
+                )
+            }
+            Spacer(Modifier.width(Dim.xs))
+            val canSend = text.isNotBlank()
+            Box(
+                Modifier.size(Dim.touch).slingshot(sendSource, 0.8f).clip(CircleShape)
+                    .background(if (generating || canSend) p.accentFill else p.fill)
+                    .clickable(sendSource, indication = null, enabled = generating || canSend, role = Role.Button) {
+                        if (generating) vm.stop() else { vm.send(text); text = "" }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (generating) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
+                    contentDescription = if (generating) "Parar" else "Enviar",
+                    tint = if (generating || canSend) p.onAccent else p.label3,
+                )
+            }
         }
-    }
-}
-
-@Composable
-private fun EmptyState(openModels: () -> Unit) {
-    val p = LocalPalette.current
-    Column(
-        Modifier.fillMaxSize().padding(Dim.xxl),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Portal("LOCALLLM")
-        Spacer(Modifier.height(Dim.xxl))
-        Text("Nenhum modelo instalado", style = Type.title3, color = p.label, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(Dim.s))
         Text(
-            "Instale um dos modelos recomendados. Eles rodam só com o processador, em celulares com 8 GB de RAM.",
-            style = Type.subhead, color = p.label2, textAlign = TextAlign.Center,
+            DISCLAIMER, Modifier.fillMaxWidth().padding(top = Dim.xs),
+            style = Type.caption, color = p.label2, textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(Dim.xxl))
-        FilledButton("Ver modelos", openModels, Modifier.fillMaxWidth(0.7f))
     }
 }

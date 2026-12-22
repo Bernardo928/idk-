@@ -56,6 +56,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val generating: State<Boolean> = derivedStateOf { _phase.value != ChatPhase.Idle }
     val speed = mutableStateOf<String?>(null)
     val error = mutableStateOf<String?>(null)
+    /** What the person has typed and not sent yet. Lives here so it survives a change of tab. */
+    val draft = mutableStateOf("")
     private val _currentId = mutableStateOf(newId())
     val currentId: State<String> = _currentId
 
