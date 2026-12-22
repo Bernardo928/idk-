@@ -1,23 +1,24 @@
 # LocalLLM
 
-App Android que roda LLMs **no próprio celular**, offline, só com CPU.
+App Android para conversar com uma IA **no próprio celular**, sem internet depois de baixada. Também conecta IAs da nuvem (Claude, ChatGPT e outras), se você quiser.
 
-- **Chat** com streaming, histórico por modelo e velocidade em tokens/s.
-- **Modelos**: os 2 recomendados (**Qwen3.5 4B** e **Gemma 4 E2B**, ambos Apache-2.0, escolhidos para 8 GB de RAM sem GPU) aparecem como 2 abas com o botão **Instalar?**. Cada um mostra todas as quantizações, e a recomendada ganha a pílula azul **Melhor**.
-- **Terminal isolado por modelo** (bibliotecas de terminal do Termux): cada modelo tem pasta, HOME, histórico, variáveis e ajustes próprios.
+Dois modos, para dois públicos:
+
+- **Simples** (instalação nova): 3 abas, **Chat**, **IAs** e **Ajustes**, sem nenhum termo técnico. A primeira tela explica o que é uma IA e tem um botão só, "Baixar e começar".
+- **Avançado** (Ajustes > Modo avançado): aparecem as abas **Velocidade** e **Terminal**, a busca no Hugging Face e no Ollama, e as opções de motor, contexto e núcleos.
+
+O que ele faz:
+
+- **Chat** com conversas salvas, copiar, refazer, continuar uma resposta cortada, tabelas e listas formatadas.
+- **IAs**: as 2 recomendadas (**Qwen3.5 4B** e **Gemma 4 E2B**, ambas Apache-2.0, escolhidas para 8 GB de RAM sem GPU) aparecem como 2 abas com o botão **Instalar?**. A melhor versão para o celular ganha a pílula azul **Melhor**.
+- **Terminal isolado por IA** (bibliotecas de terminal do Termux): cada uma tem pasta, HOME, histórico, variáveis e ajustes próprios.
 - **Temas**: Claro, **Escuro (padrão)**, Cinza e OLED (preto puro, para economizar bateria em telas OLED/AMOLED).
 - **Economia de dados** 🍃 ligada por padrão: downloads só no Wi-Fi, a não ser que você confirme.
 - **Modo leve** para celulares com pouca RAM, e **Magnitude** como motor experimental (veja abaixo).
 
 ## Baixar o APK
 
-O APK é compilado no GitHub Actions (workflow **Android APK**):
-
-1. Abra a aba **Actions** do repositório.
-2. Entre na execução mais recente do workflow **Android APK**.
-3. Baixe o artifact **LocalLLM-apk** e instale o `LocalLLM-arm64.apk`.
-
-Tags `v*` também publicam o APK numa Release.
+Cada push nas branches `claude/**` compila o app no GitHub Actions e publica o arquivo em **Releases**. Abra a mais recente e baixe `LocalLLM-arm64.apk`.
 
 Requisitos: Android 8.0+ e processador **arm64** (quase todo celular atual).
 
@@ -88,8 +89,9 @@ Precisa do Android SDK 36, NDK 29.0.13113456 e CMake 3.31.6.
 
 ## Testes
 
-- `./gradlew :app:testDebugUnitTest`: regra da pílula Melhor, economia de dados, parser do terminal.
-- `tools/jni-smoke/run.sh`: compila a ponte JNI contra o llama.cpp no PC e roda um modelo minúsculo (modo normal e leve).
+- `./gradlew -PnoNative :app:testDebugUnitTest`: regras (pílula Melhor, economia de dados, conversas, nuvem) e as telas de verdade, incluindo uma varredura que falha se um termo técnico aparecer no modo simples.
+- `./gradlew -PnoNative :app:recordRoborazziDebug`: grava os prints das telas nos 4 temas em `app/build/shots`.
+- `tools/jni-smoke/run.sh`: compila a ponte JNI contra o llama.cpp no PC e roda um modelo minúsculo (modo normal e leve): conversa inteira, reuso do que já foi lido, corte, cancelar e medir velocidade.
 
 ## Licenças
 
