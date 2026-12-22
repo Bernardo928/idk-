@@ -32,49 +32,87 @@ object CrashReport {
     /** Last thing the app was doing (model, context size...), added to the report. */
     fun note(text: String) { runCatching { dir?.let { File(it, "breadcrumb.txt").writeText("$text\nCPU: $cpuNote") } } }
 
-    /** What the engine is doing right now ("" = nothing loaded). Sampled with memory below. */
+    private const val MEM = "mem.txt"
+
+    /**
+     * What the engine is doing right now ("" = nothing loaded). Sampled with memory below.
+     * Going from idle to busy wakes the sampler; it sleeps for good while nothing is loaded.
+     */
     @Volatile var phase: String = ""
+        set(value) {
+            val wasIdle = field.isEmpty()
+            field = value
+            if (wasIdle && value.isNotEmpty()) synchronized(lock) { lock.notifyAll() }
+        }
 
     private fun breadcrumb(context: Context) =
         runCatching { File(context.filesDir, "breadcrumb.txt").readText() }.getOrDefault("") +
             runCatching { "\n" + File(context.filesDir, MEM).readText() }.getOrDefault("")
 
-    private const val MEM = "mem.txt"
+    private val lock = Object()
+    private var sampler: Sampler? = null // guarded by lock
+    private var installedAt = 0L
+
+    /** True while the sampling thread exists (tests check that it ends). */
+    internal val samplerAlive get() = synchronized(lock) { sampler?.isAlive == true }
 
     /**
-     * Once a second while a model is in use, write memory and heat to [MEM]. A kill
-     * (SIGKILL) gives no stack trace: this last sample is what shows what led to it.
+     * The app is on screen ([on]) or no longer. Memory and heat are sampled once a second while an AI is loaded and
+     * the app is visible: a kill (SIGKILL) gives no stack trace, so the last sample is what shows what led to it.
+     * Leaving the screen writes one last sample and ends the thread, so a parked phone does not wake for it.
      */
-    private fun startSampler(context: Context) {
-        val pm = context.getSystemService(android.os.PowerManager::class.java)
-        val file = File(context.filesDir, MEM)
-        val start = System.currentTimeMillis()
-        Thread({
-            while (true) {
-                runCatching {
-                    val ph = phase
-                    if (ph.isNotEmpty()) {
-                        val status = File("/proc/self/status").readLines()
-                        fun kb(key: String) = status.firstOrNull { it.startsWith(key) }
-                            ?.filter { it.isDigit() }?.toLongOrNull()?.div(1024) ?: -1
-                        val avail = File("/proc/meminfo").useLines { l -> l.firstOrNull { it.startsWith("MemAvailable") } }
-                            ?.filter { it.isDigit() }?.toLongOrNull()?.div(1024) ?: -1
-                        val heat = if (Build.VERSION.SDK_INT >= 29) pm.currentThermalStatus else -1
-                        file.writeText(
-                            "Memória (último segundo): fase=$ph · RSS ${kb("VmRSS")} MB (pico ${kb("VmHWM")} MB, " +
-                                "anon ${kb("RssAnon")} MB) · livre no sistema $avail MB · térmico $heat · " +
-                                "app aberto há ${(System.currentTimeMillis() - start) / 1000}s"
-                        )
-                    }
-                }
-                Thread.sleep(1000)
+    fun onScreen(context: Context, on: Boolean) {
+        synchronized(lock) {
+            if (on) {
+                if (sampler?.isAlive == true && sampler?.leaving == false) return
+                sampler = Sampler(context.applicationContext).apply { start() }
+            } else {
+                sampler?.leaving = true
+                lock.notifyAll()
             }
-        }, "mem-sampler").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+        }
+    }
+
+    private class Sampler(context: Context) : Thread("mem-sampler") {
+        @Volatile var leaving = false
+        private val pm = context.getSystemService(android.os.PowerManager::class.java)
+        private val file = File(context.filesDir, MEM)
+
+        init { isDaemon = true; priority = MIN_PRIORITY }
+
+        override fun run() {
+            try {
+                while (true) {
+                    synchronized(lock) { while (!leaving && phase.isEmpty()) lock.wait() }
+                    if (phase.isNotEmpty()) sample()
+                    if (leaving) return
+                    synchronized(lock) { if (!leaving) lock.wait(1000) }
+                }
+            } catch (_: InterruptedException) {
+            } finally {
+                synchronized(lock) { if (sampler === this) sampler = null }
+            }
+        }
+
+        private fun sample() = runCatching {
+            val status = File("/proc/self/status").readLines()
+            fun kb(key: String) = status.firstOrNull { it.startsWith(key) }
+                ?.filter { it.isDigit() }?.toLongOrNull()?.div(1024) ?: -1
+            val avail = File("/proc/meminfo").useLines { l -> l.firstOrNull { it.startsWith("MemAvailable") } }
+                ?.filter { it.isDigit() }?.toLongOrNull()?.div(1024) ?: -1
+            val heat = if (Build.VERSION.SDK_INT >= 29) pm.currentThermalStatus else -1
+            file.writeText(
+                "Memória (último segundo): fase=$phase · RSS ${kb("VmRSS")} MB (pico ${kb("VmHWM")} MB, " +
+                    "anon ${kb("RssAnon")} MB) · livre no sistema $avail MB · térmico $heat · " +
+                    "app aberto há ${(System.currentTimeMillis() - installedAt) / 1000}s" +
+                    if (leaving) " · saiu da tela" else ""
+            )
+        }
     }
 
     fun install(context: Context) {
         dir = context.filesDir
-        startSampler(context)
+        installedAt = System.currentTimeMillis()
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
             runCatching {
@@ -84,6 +122,51 @@ object CrashReport {
             }
             previous?.uncaughtException(thread, e)
         }
+    }
+
+    /** What the app does about a closing: turn on Lite mode, turn on the safe CPU build, or nothing. */
+    enum class Fix { LITE_MODE, SAFE_CPU, NONE }
+
+    /** [message] is for the person, in plain words. [report] is the whole technical text, for copying. */
+    class Notice(val message: String, val fix: Fix, val report: String)
+
+    /**
+     * Turns a report into what the person reads and what the app does about it. The rule is the same as always:
+     * a memory kill with an AI loaded turns on Lite mode; a native crash turns on the safe CPU build.
+     * A closing with no clear cause (signal 9 without a reason) changes nothing: the report is the only clue.
+     */
+    fun explain(report: String, liteOn: Boolean, safeCpuOn: Boolean): Notice {
+        val usingModel = "Último:" in report
+        val memory = "memória" in report.substringBefore('\n')
+        val native = report.startsWith("Crash no código nativo")
+        val fix = when {
+            usingModel && memory && !liteOn -> Fix.LITE_MODE
+            native && !safeCpuOn -> Fix.SAFE_CPU
+            else -> Fix.NONE
+        }
+        val message = when {
+            fix == Fix.LITE_MODE ->
+                "A memória do celular acabou enquanto a IA respondia. Liguei o Modo leve, que usa menos memória. " +
+                    "Você pode desligar em Ajustes."
+            fix == Fix.SAFE_CPU ->
+                "A IA parou de funcionar de repente. Liguei o modo seguro, que usa só recursos básicos do celular " +
+                    "e pode deixar as respostas mais lentas."
+            memory ->
+                "O Android fechou o app porque a memória do celular acabou. Feche outros apps antes de abrir a IA. " +
+                    "Se acontecer de novo, escolha uma IA menor na aba IAs."
+            native ->
+                "A IA parou de funcionar de novo, mesmo no modo seguro. Escolha outra IA na aba IAs. " +
+                    "Se continuar, copie o relatório e envie para quem cuida do app."
+            else ->
+                "O app fechou sem avisar e o motivo não ficou claro. Feche outros apps e tente de novo. " +
+                    "Se continuar, copie o relatório e envie para quem cuida do app."
+        }
+        val did = when (fix) {
+            Fix.LITE_MODE -> "\n\nAção do app: ligou o Modo leve."
+            Fix.SAFE_CPU -> "\n\nAção do app: ligou o modo CPU seguro (instruções básicas de ARM)."
+            Fix.NONE -> ""
+        }
+        return Notice(message, fix, report + did)
     }
 
     /** The report of the last abnormal exit not shown yet, or null. Marks it as shown. */

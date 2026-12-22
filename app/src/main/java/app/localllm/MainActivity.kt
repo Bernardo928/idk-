@@ -1,9 +1,13 @@
 package app.localllm
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -20,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +37,18 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.contentDescription
+import app.localllm.ui.theme.Dim
+import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.localllm.bench.BenchViewModel
 import app.localllm.chat.ChatViewModel
@@ -45,6 +62,8 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
@@ -68,11 +87,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 // Filled glyph when selected, outlined otherwise (tab-bars.md: prefer filled symbols).
-private enum class Tab(val label: String, val on: ImageVector, val off: ImageVector) {
+internal enum class Tab(val label: String, val on: ImageVector, val off: ImageVector, val advancedOnly: Boolean = false) {
     CHAT("Chat", Icons.Rounded.ChatBubble, Icons.Outlined.ChatBubbleOutline),
-    MODELS("Modelos", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
-    BENCH("Bench", Icons.Rounded.Speed, Icons.Outlined.Speed),
-    TERMINAL("Terminal", Icons.Rounded.Terminal, Icons.Outlined.Terminal),
+    MODELS("IAs", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
+    BENCH("Velocidade", Icons.Rounded.Speed, Icons.Outlined.Speed, advancedOnly = true),
+    TERMINAL("Terminal", Icons.Rounded.Terminal, Icons.Outlined.Terminal, advancedOnly = true),
     SETTINGS("Ajustes", Icons.Rounded.Settings, Icons.Outlined.Settings),
 }
 
@@ -80,22 +99,35 @@ class MainActivity : ComponentActivity() {
     private val chatVm: ChatViewModel by viewModels()
     private val modelsVm: ModelsViewModel by viewModels()
     private val benchVm: BenchViewModel by viewModels()
+    private var barsTheme: ThemeMode? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as LocalLlmApp
+        // DataStore answers after the first frame. The last theme is kept here so the window, the system bars and
+        // the first frame already match it (no black or white flash).
+        val ui = getSharedPreferences("ui", MODE_PRIVATE)
+        val first = ui.getString("theme", null)?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK
+        applyBars(first)
         setContent {
-            val theme by remember { app.settings.flow.map { it.theme } }
-                .collectAsStateWithLifecycle(ThemeMode.DARK)
-            val palette = Palettes.of(theme)
-            LaunchedEffect(palette) {
-                val bar = if (palette.isDark) SystemBarStyle.dark(palette.background.toArgb())
-                else SystemBarStyle.light(palette.background.toArgb(), palette.background.toArgb())
-                enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
-                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(palette.background.toArgb()))
+            val theme by remember { app.settings.flow.map { it.theme } }.collectAsStateWithLifecycle(first)
+            LaunchedEffect(theme) {
+                applyBars(theme)
+                if (ui.getString("theme", null) != theme.name) ui.edit().putString("theme", theme.name).apply()
             }
-            LocalLlmTheme(palette) { Root(app, chatVm, modelsVm, benchVm) }
+            LocalLlmTheme(Palettes.of(theme)) { Root(app, chatVm, modelsVm, benchVm) }
         }
+    }
+
+    /** Window color and status bar icons for [theme]: light icons on the three dark themes, dark icons on Claro. */
+    private fun applyBars(theme: ThemeMode) {
+        if (theme == barsTheme) return
+        barsTheme = theme
+        val p = Palettes.of(theme)
+        val bg = p.background.toArgb()
+        val bar = if (p.isDark) SystemBarStyle.dark(bg) else SystemBarStyle.light(bg, bg)
+        enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
+        window.setBackgroundDrawable(ColorDrawable(bg))
     }
 }
 
@@ -104,62 +136,64 @@ val LocalBottomBar = compositionLocalOf { 0.dp }
 private val TabBarSpace = 80.dp // 64 bar + 2 x 8 margin
 
 /**
- * Liquid glass needs RuntimeShader (Android 13+) and costs one extra draw of the screen per
- * frame, so weak setups keep the plain glass: Lite mode, OLED (low power) and older Android.
+ * Liquid glass needs RuntimeShader (Android 13+) and costs one extra draw of the screen per frame, so weak setups
+ * keep the plain glass: Lite mode, OLED (low power), the system battery saver and older Android.
  */
 @Composable
-private fun liquidGlassOn(app: LocalLlmApp): Boolean {
-    val p = LocalPalette.current
-    val lite by remember { app.settings.flow.map { it.liteMode } }.collectAsStateWithLifecycle(false)
-    return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !lite && !p.reduceMotion && Glass.liquid
-}
+internal fun liquidGlassOn(lite: Boolean): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !lite && !LocalPalette.current.reduceMotion && glassOn()
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewModel, benchVm: BenchViewModel) {
     var tab by rememberSaveable { mutableStateOf(Tab.CHAT) }
     var terminalModel by rememberSaveable { mutableStateOf<String?>(null) }
-    val installed by app.models.installed.collectAsStateWithLifecycle()
+    // null until the settings are read: a saved tab is not thrown away before we know the answer.
+    val advanced by remember { app.settings.flow.map { it.advanced } }.collectAsStateWithLifecycle(initialValue = null as Boolean?)
+    val lite by remember { app.settings.flow.map { it.liteMode } }.collectAsStateWithLifecycle(false)
     val cloud by chatVm.activeCloud.collectAsStateWithLifecycle()
     val active by chatVm.activeModel.collectAsStateWithLifecycle()
-    // First launch with nothing installed: open on Models, where the "Instalar?" buttons are.
-    LaunchedEffect(Unit) { if (installed.isEmpty()) tab = Tab.MODELS }
-    // The app closed abnormally last time: say why, so it can be copied and sent.
-    var crash by remember { mutableStateOf<String?>(null) }
+    val tabs = remember(advanced) { Tab.entries.filter { advanced == true || !it.advancedOnly } }
+    LaunchedEffect(tabs, advanced) { if (advanced != null && tab !in tabs) tab = Tab.CHAT }
+
+    // The app closed abnormally last time: say what happened inside the chat, never as an alert at launch.
+    var crashMessage by rememberSaveable { mutableStateOf("") }
+    var crashReport by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) {
-        val report = withContext(Dispatchers.IO) { CrashReport.takePending(app) } ?: return@LaunchedEffect
-        // It died while a model was loaded or answering. Memory kill: switch to lite mode.
-        // Native crash (e.g. an instruction this CPU lacks): switch to the safe CPU build.
-        val usingModel = "Último:" in report
-        val memory = "memória" in report.substringBefore('\n')
-        val native = report.startsWith("Crash no código nativo")
-        val lite = app.settings.flow.first().liteMode
-        var extra = ""
-        if (usingModel && memory && !lite) {
-            app.settings.setLiteMode(true)
-            extra = "\n\nAtivei o Modo leve para evitar outro fechamento. Dá para desligar em Ajustes."
-        } else if (native && !CrashReport.safeCpu(app)) {
-            CrashReport.setSafeCpu(app, true)
-            extra = "\n\nAtivei o modo CPU seguro (instruções básicas de ARM). Pode ficar mais lento."
+        val notice = withContext(Dispatchers.IO) {
+            val report = CrashReport.takePending(app) ?: return@withContext null
+            CrashReport.explain(report, app.settings.flow.first().liteMode, CrashReport.safeCpu(app))
+        } ?: return@LaunchedEffect
+        when (notice.fix) {
+            CrashReport.Fix.LITE_MODE -> app.settings.setLiteMode(true)
+            CrashReport.Fix.SAFE_CPU -> CrashReport.setSafeCpu(app, true)
+            CrashReport.Fix.NONE -> Unit
         }
-        crash = report + extra
+        crashReport = notice.report
+        crashMessage = notice.message
     }
-    val liquid = liquidGlassOn(app)
+    val liquid = liquidGlassOn(lite)
     val backdrop = rememberLayerBackdrop()
     val sheets = remember { SheetHost() }
+    val saved = rememberSaveableStateHolder()
     val density = LocalDensity.current
     var dock by remember { mutableStateOf(TabBarSpace) }
     val keyboard = WindowInsets.isImeVisible
     val showComposer = tab == Tab.CHAT && (active != null || cloud != null)
 
+    BackToChat(tab, sheets) { tab = Tab.CHAT }
     CompositionLocalProvider(LocalSheets provides sheets) {
         Box(Modifier.fillMaxSize()) {
             // Everything under the bars is recorded into a layer the glass refracts.
             AppBackground(if (liquid) Modifier.layerBackdrop(backdrop) else Modifier) {
                 Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                     CompositionLocalProvider(LocalBottomBar provides dock, LocalBackdrop provides null) {
-                        TabSwitch(tab) { shown -> when (shown) {
-                            Tab.CHAT -> ChatScreen(chatVm, modelsVm, openModels = { tab = Tab.MODELS })
+                        // Each tab keeps its scroll and what was typed while it is away; only the visible one is composed.
+                        TabSwitch(tab) { shown -> saved.SaveableStateProvider(shown.name) { when (shown) {
+                            Tab.CHAT -> Column(Modifier.fillMaxSize()) {
+                                if (crashMessage.isNotEmpty()) CrashCard(crashMessage, crashReport) { crashMessage = "" }
+                                Box(Modifier.weight(1f)) { ChatScreen(chatVm, modelsVm, openModels = { tab = Tab.MODELS }) }
+                            }
                             Tab.MODELS -> ModelsScreen(
                                 modelsVm,
                                 openTerminal = { id -> terminalModel = id; tab = Tab.TERMINAL },
@@ -169,7 +203,7 @@ private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewMo
                             // The terminal is a fixed layout: it stops above the bar.
                             Tab.TERMINAL -> Box(Modifier.padding(bottom = dock)) { TerminalScreen(app, terminalModel) }
                             Tab.SETTINGS -> SettingsScreen(app, chatVm)
-                        } }
+                        } } }
                     }
                 }
             }
@@ -178,27 +212,73 @@ private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewMo
                     Column(Modifier.fillMaxWidth().onSizeChanged { dock = with(density) { it.height.toDp() } }) {
                         if (showComposer) ChatComposer(chatVm)
                         // While typing, the keyboard takes the bar's place.
-                        if (!keyboard) TabBar(tab) { tab = it; sheets.close() }
+                        if (!keyboard) TabBar(tabs, tab) { tab = it; sheets.close() }
                     }
                 }
                 SheetLayer(sheets)
             }
-            crash?.let { report ->
-                AppAlert(
-                    title = "O app fechou sozinho",
-                    message = report.takeLast(900),
-                    actions = listOf(
-                        AlertAction("Fechar") { crash = null },
-                        AlertAction("Copiar relatório", bold = true) {
-                            val cm = app.getSystemService(android.content.ClipboardManager::class.java)
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText("LocalLLM crash", report))
-                            crash = null
-                        },
-                    ),
-                    onDismiss = { crash = null },
-                )
+        }
+    }
+}
+
+/** Back on any tab but Chat goes to Chat; on Chat the app closes. An open sheet takes the press first. */
+@Composable
+private fun BackToChat(tab: Tab, sheets: SheetHost, toChat: () -> Unit) {
+    BackHandler(enabled = tab != Tab.CHAT && sheets.current == null, onBack = toChat)
+}
+
+/**
+ * The card for an unexpected closing: what happened, what the app already did, what the person can do.
+ * It sits above the chat, keeps to 45% of the height (it scrolls past that) and goes away with "Dispensar".
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CrashCard(message: String, report: String, onDismiss: () -> Unit) {
+    val sheets = LocalSheets.current
+    val context = LocalContext.current
+    val anchor = rememberAnchor()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        Box(Modifier.heightIn(max = maxHeight * 0.45f).verticalScroll(rememberScrollState())) {
+            Notice(
+                Icons.Outlined.ErrorOutline, "O app fechou sozinho", message,
+                Modifier.padding(horizontal = Dim.l, vertical = Dim.s).testTag("crash-card"),
+            ) {
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Dim.s)) {
+                    LinkButton("Ver detalhes", {
+                        sheets.open(anchor.rect) { close ->
+                            CrashDetails(report, close) {
+                                val cm = context.getSystemService(ClipboardManager::class.java)
+                                cm.setPrimaryClip(ClipData.newPlainText("Relatório do app", report))
+                            }
+                        }
+                    }, Modifier.anchor(anchor))
+                    LinkButton("Dispensar", onDismiss)
+                }
             }
         }
+    }
+}
+
+/** The technical report, whole and scrollable, with a button that copies it. */
+@Composable
+internal fun CrashDetails(report: String, onClose: () -> Unit, onCopy: () -> Unit) {
+    val p = LocalPalette.current
+    var copied by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(Dim.radiusS)
+    Column(Modifier.fillMaxWidth().padding(bottom = Dim.l)) {
+        SheetHeader("Detalhes técnicos", onClose)
+        Text(
+            "Este texto é para quem cuida do app. Copie e envie se o problema continuar.",
+            Modifier.padding(horizontal = Dim.xl, vertical = Dim.s), style = Type.subhead, color = p.label2,
+        )
+        Box(
+            Modifier.weight(1f, fill = false).padding(horizontal = Dim.l).clip(shape).background(p.fill)
+                .verticalScroll(rememberScrollState()).padding(Dim.m),
+        ) { Text(report, style = Type.mono, color = p.label) }
+        FilledButton(
+            if (copied) "Copiado" else "Copiar relatório", { onCopy(); copied = true },
+            Modifier.padding(horizontal = Dim.l, vertical = Dim.m).fillMaxWidth(),
+        )
     }
 }
 
@@ -226,46 +306,97 @@ private fun TabSwitch(tab: Tab, content: @Composable (Tab) -> Unit) {
     ) { t -> Box(Modifier.fillMaxSize()) { content(t) } }
 }
 
+private val PillId = Any()
+
 /**
- * Floating liquid-glass capsule. The selection pill slides to the tapped tab with a spring
- * that overshoots a little; icons spring back from the press (slingshot).
+ * Floating liquid-glass capsule. Each tab owns a share of the width that grows from 0 to 1 when the tab appears (and
+ * back), so the bar opens room smoothly when Modo avançado changes the tab count. The selection pill follows the shares,
+ * with a spring that overshoots a little, and always ends exactly over the selected tab.
+ *
+ * Names that do not fit the width of a tab (five tabs on a small screen, or a big system font) are dropped for all
+ * tabs at once; every tab then keeps its name for the screen reader, and the filled icon and the pill still show
+ * which one is open. A name is never cut.
  */
 @Composable
-private fun TabBar(selected: Tab, onSelect: (Tab) -> Unit) {
+internal fun TabBar(tabs: List<Tab>, selected: Tab, onSelect: (Tab) -> Unit) {
     val p = LocalPalette.current
+    val motion = !p.reduceMotion && Motion.enabled
     val shape = RoundedCornerShape(percent = 50)
-    val index = selected.ordinal.toFloat()
-    val pos = remember { Animatable(index) }
-    LaunchedEffect(index) {
-        if (p.reduceMotion || !Motion.enabled) pos.snapTo(index)
-        else pos.animateTo(index, spring(dampingRatio = 0.62f, stiffness = 420f))
+    val current by rememberUpdatedState(tabs)
+    val share = Tab.entries.map { t ->
+        animateFloatAsState(if (t in tabs) 1f else 0f, if (motion) tween(280) else snap(), label = "share")
     }
+    // Tabs that are going away stay composed until their share reaches 0.
+    val shown by remember {
+        derivedStateOf(structuralEqualityPolicy()) { Tab.entries.filter { it in current || share[it.ordinal].value > 0.001f } }
+    }
+    val pos = remember { Animatable(selected.ordinal.toFloat()) }
+    LaunchedEffect(selected) {
+        val to = selected.ordinal.toFloat()
+        if (motion) pos.animateTo(to, spring(dampingRatio = 0.62f, stiffness = 420f)) else pos.snapTo(to)
+    }
+    val pillColor = if (p.isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f)
     BoxWithConstraints(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(64.dp)
             .liquidGlass(shape).padding(5.dp),
     ) {
-        val n = Tab.entries.size
-        val cell = maxWidth / n
-        val cellPx = with(LocalDensity.current) { cell.toPx() }
-        Box(
-            Modifier.offset { IntOffset((pos.value * cellPx).toInt(), 0) }.width(cell).fillMaxHeight()
-                .clip(shape).background(if (p.isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f)),
-        )
-        Row(Modifier.fillMaxSize()) {
-            Tab.entries.forEach { t ->
-                val sel = t == selected
-                Column(
-                    Modifier.weight(1f).fillMaxHeight()
-                        .springClick(pressedScale = 0.8f) { onSelect(t) }
-                        .semantics { this.selected = sel; role = Role.Tab },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(if (sel) t.on else t.off, null, tint = if (sel) p.label else p.label2, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.height(2.dp))
-                    Text(t.label, style = Type.caption2, color = if (sel) p.label else p.label2, maxLines = 1)
+        val measurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val cell = constraints.maxWidth / tabs.size
+        val showNames = remember(tabs, cell, density) {
+            tabs.all { measurer.measure(it.label, Type.caption2, softWrap = false, maxLines = 1).size.width <= cell - with(density) { 8.dp.toPx() } }
+        }
+        Layout(
+            content = {
+                Box(Modifier.layoutId(PillId).testTag("tab-pill").clip(shape).background(pillColor))
+                shown.forEach { t ->
+                    key(t) { TabCell(t, t == selected, showNames, t in tabs, { share[t.ordinal].value }) { onSelect(t) } }
                 }
+            },
+            modifier = Modifier.fillMaxSize().selectableGroup(),
+        ) { measurables, c ->
+            val w = c.maxWidth
+            val shares = FloatArray(Tab.entries.size) { share[it].value.coerceAtLeast(0f) }
+            val total = shares.sum().coerceAtLeast(0.001f)
+            // x of the left edge of the tab at (fractional) index t.
+            fun edge(t: Float): Int {
+                val i = t.toInt().coerceIn(0, shares.size)
+                var x = 0f
+                for (k in 0 until i) x += shares[k]
+                if (i < shares.size) x += (t - i) * shares[i]
+                return (x / total * w).roundToInt()
             }
+            val at = pos.value.coerceIn(0f, Tab.entries.size - 1f)
+            val placed = measurables.map { m ->
+                val (l, r) = if (m.layoutId === PillId) edge(at) to edge(at + 1f)
+                else (m.layoutId as Tab).let { edge(it.ordinal.toFloat()) to edge(it.ordinal + 1f) }
+                m.measure(Constraints.fixed((r - l).coerceAtLeast(0), c.maxHeight)) to l
+            }
+            layout(w, c.maxHeight) { placed.forEach { (pl, x) -> pl.place(x, 0) } }
+        }
+    }
+}
+
+@Composable
+private fun TabCell(t: Tab, selected: Boolean, showName: Boolean, enabled: Boolean, alpha: () -> Float, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val color = if (selected) p.label else p.label2
+    Column(
+        Modifier.layoutId(t)
+            .graphicsLayer { this.alpha = alpha().coerceIn(0f, 1f) }
+            .springClick(enabled = enabled, pressedScale = 0.8f, onClick = onClick)
+            .semantics(mergeDescendants = true) {
+                this.selected = selected
+                role = Role.Tab
+                if (!showName) contentDescription = t.label
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(if (selected) t.on else t.off, null, tint = color, modifier = Modifier.size(24.dp))
+        if (showName) {
+            Spacer(Modifier.height(2.dp))
+            Text(t.label, style = Type.caption2, color = color, maxLines = 1)
         }
     }
 }
