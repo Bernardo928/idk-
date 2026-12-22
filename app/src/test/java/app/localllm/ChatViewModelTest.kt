@@ -161,6 +161,7 @@ class ChatViewModelTest {
         vm.stop()
         assertEquals(ChatPhase.Idle, vm.phase.value)
         assertEquals("meio", replyText())
+        assertTrue(vm.messages.last().cut.value) // "Continuar" picks it up from here
         assertEquals(listOf("user" to "oi", "assistant" to "meio"), saved().map { it.role to it.text })
     }
 

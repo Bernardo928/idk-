@@ -29,7 +29,7 @@ import kotlin.math.roundToInt
 
 class ChatMessage(val id: Long, val role: String, text: String, cut: Boolean = false) {
     val text = mutableStateOf(text)
-    /** The reply stopped at the size limit and can be continued. */
+    /** The reply stopped early (size limit, or the person tapped stop) and can be continued. */
     val cut = mutableStateOf(cut)
 }
 
@@ -65,7 +65,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         { target, system, history, user -> a.cloudClient.stream(target, system, history, user) }
 
     /** The reply being written. [prior] is what the reply already had when it was continued. */
-    private class Live(val reply: ChatMessage, val prior: String, val key: String?) {
+    private class Live(val reply: ChatMessage, prior: String, val key: String?) {
         val text = StringBuilder(prior)
     }
 
@@ -140,7 +140,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         start(reply, "")
     }
 
-    /** Goes on writing a reply that was cut at the size limit. */
+    /** Goes on writing a reply that stopped early. */
     fun continueReply() {
         val last = messages.lastOrNull() ?: return
         if (generating.value || !canRun() || last.role != "assistant" || !last.cut.value) return
@@ -154,7 +154,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         job?.cancel(); job = null; live = null
         val raw = l.text.toString()
         l.reply.text.value = raw
-        if (raw.isBlank()) messages.remove(l.reply) else l.reply.cut.value = l.prior.isNotEmpty()
+        if (raw.isBlank()) messages.remove(l.reply) else l.reply.cut.value = true
         speed.value = null
         _phase.value = ChatPhase.Idle
         persist()
