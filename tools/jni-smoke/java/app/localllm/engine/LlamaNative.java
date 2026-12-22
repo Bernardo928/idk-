@@ -188,6 +188,28 @@ public class LlamaNative {
         check(t.rc == 0 && t.reused == 0, "turn after bench: rc=" + t.rc + " reused=" + t.reused);
     }
 
+    /** "Parar" during the speed test: the native loop ends soon, and the next conversation starts from a clean memory. */
+    static void cancelBench() throws Exception {
+        AtomicLong cancelAt = new AtomicLong();
+        Thread canceller = new Thread(() -> {
+            try { Thread.sleep(40); } catch (InterruptedException e) { return; }
+            cancelAt.set(System.nanoTime());
+            n.nativeCancel();
+        });
+        canceller.start();
+        double[] b = n.nativeBench(100, 100, 10, 1);
+        long end = System.nanoTime();
+        canceller.join();
+        check(b == null, "the speed test ended before the cancel: make it longer");
+        long ms = (end - cancelAt.get()) / 1_000_000;
+        check(ms < 2000, "cancelling the speed test took " + ms + " ms");
+        Chat chat = new Chat().add("user", "depois de parar o teste");
+        Turn t = turn(chat, "", 6, false, 2);
+        check(t.rc == 0 && t.reused == 0 && t.pieces > 0, "turn after a cancelled speed test: rc=" + t.rc + " reused=" + t.reused);
+        check(body(t.context).equals(squash(chat.render(""))), "a cancelled speed test left text behind:\n" + t.context);
+        System.out.println("cancel in the speed test: stopped in " + ms + " ms");
+    }
+
     /** Cancel from another thread while the conversation is being read, and while the reply is written. */
     static void cancel() throws Exception {
         Chat big = new Chat().add("user", words("longa", 85));
@@ -263,6 +285,7 @@ public class LlamaNative {
             n.nativeUnload();
             check(n.nativeLoad(a[3], N_CTX, 1, lite) == 0, "load " + a[3]);
             cancel();
+            cancelBench();
             n.nativeUnload();
         }
         System.out.println("SMOKE OK");
