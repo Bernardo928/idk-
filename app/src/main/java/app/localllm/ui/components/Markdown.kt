@@ -56,6 +56,34 @@ object Markdown {
         return out.toString()
     }
 
+    /** The answer in pieces to be read aloud: no marks, no addresses, no code. Each has at most [max] characters. */
+    fun spoken(text: String, max: Int = 3000): List<String> = parse(text).flatMap { b ->
+        fun say(runs: List<Run>) = runs.joinToString("") { it.text }
+        val s = when (b) {
+            is Block.Paragraph -> say(b.runs)
+            is Block.Heading -> say(b.runs)
+            is Block.Quote -> say(b.runs)
+            is Block.Item -> (b.number?.let { "$it. " } ?: "") + say(b.runs)
+            is Block.Table -> b.rows.joinToString(". ") { row -> row.joinToString(", ") { say(it) } }
+            is Block.Code -> "O código está na tela."
+            Block.Rule -> ""
+        }
+        split(s.trim(), max)
+    }
+
+    /** Cuts at the end of a sentence, else between words. */
+    private fun split(s: String, max: Int): List<String> {
+        val out = ArrayList<String>()
+        var rest = s
+        while (rest.length > max) {
+            val at = listOf(". ", " ").map { rest.lastIndexOf(it, max - 1) }.firstOrNull { it > 0 }?.plus(1) ?: max
+            out += rest.take(at).trim()
+            rest = rest.drop(at).trim()
+        }
+        if (rest.isNotEmpty()) out += rest
+        return out
+    }
+
     private fun flat(runs: List<Run>) = runs.joinToString("") { r ->
         if (r.link.isNullOrEmpty() || r.link == r.text) r.text else "${r.text} (${r.link})"
     }

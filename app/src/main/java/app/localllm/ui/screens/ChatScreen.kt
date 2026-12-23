@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -55,6 +57,7 @@ import app.localllm.LocalBottomBar
 import app.localllm.chat.ChatMessage
 import app.localllm.chat.ChatPhase
 import app.localllm.chat.ChatViewModel
+import app.localllm.chat.Speaker
 import app.localllm.chat.Thinking
 import app.localllm.cloud.CloudTarget
 import app.localllm.models.ModelsViewModel
@@ -349,9 +352,17 @@ private fun ReplyActions(vm: ChatViewModel, m: ChatMessage) {
     val canCopy = Thinking.answer(m.text.value).isNotBlank()
     val cut = m.cut.value
     val speed = vm.speed.value
+    val reading = vm.speaker.speaking.value == m.id
+    val voiceProblem = vm.speaker.problem.value
     Column(Modifier.fillMaxWidth()) {
         // Moved left by the padding of the button, so the icon lines up with the answer.
         FlowRow(Modifier.offset(x = -Dim.s), horizontalArrangement = Arrangement.spacedBy(Dim.xs)) {
+            if (canCopy) {
+                if (reading) ActionButton(Icons.Rounded.Stop, "Parar de ler") { vm.speaker.stop() }
+                else ActionButton(Icons.AutoMirrored.Rounded.VolumeUp, "Ouvir") {
+                    vm.speaker.speak(m.id, Markdown.spoken(Thinking.answer(m.text.value)))
+                }
+            }
             if (canCopy) ActionButton(Icons.Rounded.ContentCopy, if (copied) "Copiado" else "Copiar", live = true) {
                 // Only the answer: the reasoning stays out of the clipboard.
                 scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("resposta", Markdown.plain(Thinking.answer(m.text.value))))) }
@@ -360,6 +371,13 @@ private fun ReplyActions(vm: ChatViewModel, m: ChatMessage) {
             if (canCopy) ActionButton(Icons.Rounded.Share, "Compartilhar") { share(context, Markdown.plain(Thinking.answer(m.text.value))) }
             ActionButton(Icons.Rounded.Refresh, "Refazer") { vm.retry() }
             if (cut) ActionButton(Icons.Rounded.PlayArrow, "Continuar") { vm.continueReply() }
+        }
+        voiceProblem?.let {
+            Text(
+                it, Modifier.padding(start = Dim.xs).semantics { liveRegion = LiveRegionMode.Polite },
+                style = Type.footnote, color = p.label2,
+            )
+            if (it == Speaker.NO_VOICE) LinkButton("Instalar uma voz", { openVoiceSettings(context) })
         }
         if (cut) Text("A resposta parou antes do fim.", Modifier.padding(start = Dim.xs), style = Type.caption, color = p.label2)
         if (speed != null) Text(speed, Modifier.padding(start = Dim.xs), style = Type.caption, color = p.label2)
@@ -379,6 +397,12 @@ private fun ActionButton(icon: ImageVector, label: String, modifier: Modifier = 
         Spacer(Modifier.width(Dim.xs))
         Text(label, style = Type.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
     }
+}
+
+/** The voice page of the system has no public name on every phone: the settings are the way out. */
+private fun openVoiceSettings(context: Context) {
+    for (action in listOf("com.android.settings.TTS_SETTINGS", Settings.ACTION_SETTINGS))
+        if (runCatching { context.startActivity(Intent(action)) }.isSuccess) return
 }
 
 private fun share(context: Context, text: String) {

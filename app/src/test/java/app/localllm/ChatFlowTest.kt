@@ -3,6 +3,10 @@ package app.localllm
 import app.localllm.ui.screens.SEARCH_FROM
 import androidx.compose.ui.test.hasContentDescription
 import android.content.Intent
+import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
+import org.robolectric.shadows.ShadowTextToSpeech
+import java.util.Locale
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Looper
@@ -500,5 +504,42 @@ class ChatFlowTest {
         compose.onNode(hasSetTextAction() and hasText("curitiba")).performTextInput(" xyz")
         compose.mainClock.advanceTimeBy(300)
         await("nothing") { compose.onAllNodesWithText("Nenhuma conversa tem isso.").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    // --- read aloud ---
+
+    private fun voiceReady() {
+        shadowOf(ShadowTextToSpeech.getLastTextToSpeechInstance()).onInitListener.onInit(TextToSpeech.SUCCESS)
+        compose.waitForIdle()
+    }
+
+    @Test fun listenReadsOnlyTheAnswerAndANewQuestionStopsIt() {
+        fake.say("<think>segredo</think>**Pronto**")
+        showChat()
+        ShadowTextToSpeech.addVoice(Voice("br", Locale.forLanguageTag("pt-BR"), 300, 200, false, emptySet()))
+        sent("oi")
+        compose.onNodeWithText("Ouvir").performClick()
+        compose.onNodeWithText("Parar de ler").assertIsDisplayed()
+        shots.save("chat_ouvindo")
+        sent("outra")
+        assertEquals(null, vm.speaker.speaking.value)
+        compose.onNodeWithText("Ouvir").performClick()
+        voiceReady()
+        assertEquals(listOf("Pronto"), shadowOf(ShadowTextToSpeech.getLastTextToSpeechInstance()).spokenTextList.toList())
+        await("end") { vm.speaker.speaking.value == null }
+        compose.onNodeWithText("Ouvir").assertIsDisplayed()
+    }
+
+    @Test fun withoutAVoiceTheChatSaysHowToGetOne() {
+        fake.say("Pronto")
+        showChat()
+        ShadowTextToSpeech.reset()
+        sent("oi")
+        compose.onNodeWithText("Ouvir").performClick()
+        voiceReady()
+        await("notice") { compose.onAllNodesWithText("Instalar uma voz").fetchSemanticsNodes().isNotEmpty() }
+        shots.save("chat_sem_voz")
+        compose.onNodeWithText("Instalar uma voz").performClick()
+        assertEquals("com.android.settings.TTS_SETTINGS", shadowOf(app).nextStartedActivity.action)
     }
 }

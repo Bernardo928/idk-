@@ -177,4 +177,20 @@ class MarkdownTest {
         )
         assertEquals("A | B\n1 | 2", Markdown.plain("| A | B |\n|---|---|\n| 1 | 2 |"))
     }
+
+    @Test fun spokenTextHasNoMarksAddressesOrCode() {
+        assertEquals(
+            listOf("Lista", "um", "1. dois", "O código está na tela.", "Veja o site"),
+            Markdown.spoken("## Lista\n- **um**\n\n1. dois\n\n```\nval a = 1\n```\n\n---\n\nVeja o [site](https://a.b)"),
+        )
+        assertEquals(emptyList<String>(), Markdown.spoken(""))
+    }
+
+    @Test fun longSpokenTextIsCutWithoutLosingAWord() {
+        val text = (1..200).joinToString(" ") { "Frase número $it." }
+        val parts = Markdown.spoken(text, 100)
+        assertTrue(parts.all { it.length <= 100 && it.endsWith(".") })
+        assertEquals(text, parts.joinToString(" "))
+        assertEquals("a".repeat(250), Markdown.spoken("a".repeat(250), 100).joinToString(""))
+    }
 }

@@ -66,6 +66,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** Counts the texts that arrived from other apps, so the frame can bring the chat to the front. */
     val arrivals = mutableIntStateOf(0)
     private var draftBefore = ""
+    val speaker = Speaker(app)
     private val _currentId = mutableStateOf(newId())
     val currentId: State<String> = _currentId
 
@@ -214,6 +215,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun newChat() {
         stop()
+        speaker.stop()
         cancelEdit()
         received.value = false
         touched = true
@@ -253,6 +255,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         stop()
+        speaker.stop()
         saves.close()
     }
 
@@ -307,6 +310,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun start(reply: ChatMessage, prior: String) {
         val source = events(reply, prior) ?: return
+        speaker.stop()
         val l = Live(reply, prior, activeKey())
         val myGen = ++gen
         live = l

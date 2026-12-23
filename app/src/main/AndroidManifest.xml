@@ -8,6 +8,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Android 11+ hides the voice service (button Ouvir) from apps that do not ask for it here. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <!-- No backup of any kind: models are gigabytes and the cloud API keys must never leave the phone. -->
     <!-- Cleartext only for an Ollama server on the local network; CloudStore.isAllowedUrl
          refuses plain HTTP to any public address. -->
