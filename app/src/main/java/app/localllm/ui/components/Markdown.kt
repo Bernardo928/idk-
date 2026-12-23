@@ -36,6 +36,30 @@ sealed interface Block {
 object Markdown {
     private const val ESCAPABLE = "\\`*_{}[]()#+-.!>~|"
 
+    /** The answer as clean text, for apps that would show the marks (`**`, `##`) as they are. */
+    fun plain(text: String): String {
+        val out = StringBuilder()
+        var before: Block? = null
+        for (b in parse(text)) {
+            if (before != null) out.append(if (b is Block.Item && before is Block.Item) "\n" else "\n\n")
+            out.append(when (b) {
+                is Block.Paragraph -> flat(b.runs)
+                is Block.Heading -> flat(b.runs)
+                is Block.Quote -> flat(b.runs)
+                is Block.Code -> b.text
+                is Block.Item -> "  ".repeat(b.depth) + (b.number?.let { "$it. " } ?: "• ") + flat(b.runs)
+                is Block.Table -> b.rows.joinToString("\n") { row -> row.joinToString(" | ") { flat(it) } }
+                Block.Rule -> "———"
+            })
+            before = b
+        }
+        return out.toString()
+    }
+
+    private fun flat(runs: List<Run>) = runs.joinToString("") { r ->
+        if (r.link.isNullOrEmpty() || r.link == r.text) r.text else "${r.text} (${r.link})"
+    }
+
     fun parse(text: String): List<Block> {
         val out = ArrayList<Block>()
         val pending = StringBuilder()

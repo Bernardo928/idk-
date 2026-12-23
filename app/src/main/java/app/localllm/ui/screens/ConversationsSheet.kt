@@ -1,17 +1,20 @@
 package app.localllm.ui.screens
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -25,6 +28,7 @@ import app.localllm.ui.components.*
 import app.localllm.ui.theme.Dim
 import app.localllm.ui.theme.LocalPalette
 import app.localllm.ui.theme.Type
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -45,6 +49,9 @@ internal fun whenText(updated: Long, now: Long, zone: ZoneId = ZoneId.systemDefa
     }
 }
 
+/** With fewer conversations than this the whole list is in sight and a search field would only be in the way. */
+internal const val SEARCH_FROM = 6
+
 /** Saved conversations: open one, or delete one after being told what goes away. */
 @Composable
 internal fun ConversationsSheet(vm: ChatViewModel, close: () -> Unit) {
@@ -53,7 +60,16 @@ internal fun ConversationsSheet(vm: ChatViewModel, close: () -> Unit) {
     val current by vm.currentId
     var toDelete by remember { mutableStateOf<Conversation?>(null) }
     val now = remember { System.currentTimeMillis() }
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = Dim.m)) {
+    var query by remember { mutableStateOf("") }
+    // null = everything. Waits for a pause in the typing before reading the files.
+    var found by remember { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(query) {
+        if (query.isBlank()) { found = null; return@LaunchedEffect }
+        delay(250)
+        found = vm.search(query)
+    }
+    val shown = found?.let { ids -> list.filter { it.id in ids } } ?: list
+    Column(Modifier.fillMaxWidth().padding(bottom = Dim.m)) {
         SheetHeader("Conversas", close)
         if (list.isEmpty()) {
             Text("Nenhuma conversa ainda", Modifier.padding(start = Dim.xl, end = Dim.xl, top = Dim.l), style = Type.headline, color = p.label)
@@ -62,8 +78,16 @@ internal fun ConversationsSheet(vm: ChatViewModel, close: () -> Unit) {
                 Modifier.padding(start = Dim.xl, end = Dim.xl, top = Dim.xs, bottom = Dim.l), style = Type.subhead, color = p.label2,
             )
         }
-        list.forEach { c ->
-            key(c.id) {
+        if (list.size >= SEARCH_FROM || query.isNotEmpty()) Field(
+            query, { query = it }, "Buscar nas conversas",
+            Modifier.padding(horizontal = Dim.l, vertical = Dim.s), leading = Icons.Rounded.Search,
+        )
+        if (found != null && shown.isEmpty()) Text(
+            "Nenhuma conversa tem isso.", Modifier.padding(Dim.xl).semantics { liveRegion = LiveRegionMode.Polite },
+            style = Type.body, color = p.label2,
+        )
+        LazyColumn(Modifier.weight(1f, fill = false)) {
+            items(shown, key = { it.id }) { c ->
                 val open = c.id == current
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(

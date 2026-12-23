@@ -476,4 +476,71 @@ class ChatViewModelTest {
         runBlocking { app.settings.setActiveModel(t.key) }
         return t
     }
+
+    // --- changing the last question ---
+
+    @Test fun editingReplacesTheQuestionOnlyWhenSent() {
+        start()
+        fake.say("Primeira"); vm.send("um"); awaitDone()
+        fake.say("Segunda"); vm.send("dois"); awaitDone()
+        vm.draft.value = "rascunho"
+        vm.editLast()
+        assertEquals("dois", vm.draft.value)
+        assertEquals(4, vm.messages.size)
+        vm.cancelEdit()
+        assertEquals("rascunho", vm.draft.value)
+        assertEquals(4, saved().size)
+
+        vm.editLast()
+        fake.say("Nova"); vm.send("dois e meio"); awaitDone()
+        val expected = listOf("user" to "um", "assistant" to "Primeira", "user" to "dois e meio", "assistant" to "Nova")
+        assertEquals(expected, vm.messages.map { it.role to it.text.value })
+        assertEquals(expected, saved().map { it.role to it.text })
+        assertEquals(listOf("um", "Primeira", "dois e meio"), fake.requests.last().messages.takeLast(3).map { it.content })
+        assertFalse(vm.editing.value)
+        assertEquals("rascunho", vm.draft.value)
+    }
+
+    @Test fun editingWorksAfterAnErrorAndEndsWithTheConversation() {
+        start()
+        fake.script = listOf(Step.Fail(EngineException("falhou"))); vm.send("um"); awaitDone()
+        vm.editLast()
+        fake.say("ok"); vm.send("outra"); awaitDone()
+        assertEquals(listOf("outra", "ok"), vm.messages.map { it.text.value })
+        vm.editLast()
+        vm.newChat()
+        assertFalse(vm.editing.value)
+        assertEquals("", vm.draft.value)
+        // Sending now must not eat anything of the conversation that was left.
+        val old = vm.conversations.value.single().id
+        vm.send("de novo"); awaitDone()
+        assertEquals(2, saved(old).size)
+    }
+
+    // --- text from another app ---
+
+    @Test fun textFromAnotherAppWaitsInAConversationOfItsOwn() {
+        start()
+        vm.send("um"); awaitDone()
+        vm.draft.value = "O que acha?"
+        vm.receive("Texto do outro app")
+        assertEquals("O que acha?\n\nTexto do outro app", vm.draft.value)
+        assertTrue(vm.received.value)
+        assertTrue(vm.messages.isEmpty())
+        assertEquals(1, fake.requests.size)
+        vm.send(vm.draft.value); awaitDone()
+        assertFalse(vm.received.value)
+        assertEquals(2, vm.conversations.value.size)
+    }
+
+    @Test fun textFromAnotherAppDoesNotStopAReply() {
+        start()
+        fake.script = listOf(Step.Text("a"), Step.Pause, Step.Text("b"))
+        vm.send("um"); awaitPaused(1)
+        vm.receive("texto")
+        assertTrue(vm.generating.value)
+        fake.resume(); awaitDone()
+        assertEquals("ab", replyText())
+        assertEquals("texto", vm.draft.value)
+    }
 }

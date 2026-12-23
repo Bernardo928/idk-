@@ -4,9 +4,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextStyle
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -111,6 +113,7 @@ class MainActivity : ComponentActivity() {
         val ui = getSharedPreferences("ui", MODE_PRIVATE)
         val first = ui.getString("theme", null)?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK
         applyBars(first)
+        if (savedInstanceState == null) takeText(intent)
         setContent {
             val theme by remember { app.settings.flow.map { it.theme } }.collectAsStateWithLifecycle(first)
             LaunchedEffect(theme) {
@@ -119,6 +122,17 @@ class MainActivity : ComponentActivity() {
             }
             LocalLlmTheme(Palettes.of(theme)) { Root(app, chatVm, modelsVm, benchVm) }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeText(intent)
+    }
+
+    private fun takeText(intent: Intent) {
+        val text = sharedText(intent) ?: return
+        if (text.length > SHARED_MAX) Toast.makeText(this, "Texto muito longo. Só o começo foi usado.", Toast.LENGTH_LONG).show()
+        chatVm.receive(text.take(SHARED_MAX))
     }
 
     /** Window color and status bar icons for [theme]: light icons on the three dark themes, dark icons on Claro. */
@@ -130,7 +144,30 @@ class MainActivity : ComponentActivity() {
         val bar = if (p.isDark) SystemBarStyle.dark(bg) else SystemBarStyle.light(bg, bg)
         enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
         window.setBackgroundDrawable(ColorDrawable(bg))
+        // The system draws the opening screen before the app runs: tell it which one matches, for the next time.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) splashScreen.setSplashScreenTheme(
+            when (theme) {
+                ThemeMode.LIGHT -> R.style.Theme_LocalLLM_StartLight
+                ThemeMode.GRAY -> R.style.Theme_LocalLLM_StartGray
+                ThemeMode.DARK, ThemeMode.OLED -> R.style.Theme_LocalLLM
+            }
+        )
     }
+}
+
+/** More than any AI on a phone reads at once, and little enough for the text field to stay smooth. */
+internal const val SHARED_MAX = 20_000
+
+/** Text another app sent (Compartilhar, or a selection), or null. Not again when reopened from the recent apps. */
+internal fun sharedText(intent: Intent): String? {
+    if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+    val key = when (intent.action) {
+        Intent.ACTION_SEND -> Intent.EXTRA_TEXT
+        Intent.ACTION_PROCESS_TEXT -> Intent.EXTRA_PROCESS_TEXT
+        else -> return null
+    }
+    // Written by another app: anything may be in there.
+    return runCatching { intent.getCharSequenceExtra(key)?.toString()?.trim() }.getOrNull()?.ifEmpty { null }
 }
 
 /** Height the floating bars cover; scrolling screens pad their content by it. */
@@ -182,6 +219,9 @@ private fun Root(app: LocalLlmApp, chatVm: ChatViewModel, modelsVm: ModelsViewMo
     var dock by remember { mutableStateOf(TabBarSpace) }
     val keyboard = WindowInsets.isImeVisible
     val showComposer = tab == Tab.CHAT && (active != null || cloud != null)
+
+    val arrivals by chatVm.arrivals
+    LaunchedEffect(arrivals) { if (arrivals > 0) { tab = Tab.CHAT; sheets.close() } }
 
     BackToChat(tab, sheets) { tab = Tab.CHAT }
     CompositionLocalProvider(LocalSheets provides sheets) {

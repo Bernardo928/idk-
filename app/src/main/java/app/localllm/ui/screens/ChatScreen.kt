@@ -1,7 +1,10 @@
 package app.localllm.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
 import android.content.ClipData
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,11 +27,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -38,8 +44,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,6 +75,14 @@ internal val SUGGESTIONS = listOf(
     "Explique como funciona a poupança, sem termos difíceis",
     "Sugira um jantar fácil com arroz, ovo e tomate",
     "Ajude a escrever um e-mail pedindo folga no trabalho",
+)
+
+/** Offered for a text that came from another app. The words are also what the AI reads before the text. */
+internal val TEXT_TASKS = listOf(
+    "Resuma este texto",
+    "Explique este texto com palavras simples",
+    "Corrija o português deste texto",
+    "Escreva uma resposta para esta mensagem",
 )
 
 private const val DISCLAIMER = "A IA pode errar. Confira o que for importante."
@@ -149,7 +165,8 @@ private fun ChatBody(vm: ChatViewModel, cloud: CloudTarget?) {
 
     Box(Modifier.fillMaxSize()) {
         if (vm.messages.isEmpty()) {
-            EmptyChat(cloud) { vm.send(it) }
+            if (vm.received.value) ReceivedText(cloud) { ask -> val t = vm.draft.value; vm.draft.value = ""; vm.send("$ask:\n\n$t") }
+            else EmptyChat(cloud) { vm.send(it) }
         } else {
             LazyColumn(
                 state = listState,
@@ -212,13 +229,44 @@ private fun EmptyChat(cloud: CloudTarget?, send: (String) -> Unit) {
     }
 }
 
+/** Text arrived from another app: says so and offers the usual things to do with it. */
+@Composable
+private fun ReceivedText(cloud: CloudTarget?, ask: (String) -> Unit) {
+    val p = LocalPalette.current
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(start = Dim.xl, end = Dim.xl, top = Dim.l, bottom = Dim.l + LocalBottomBar.current),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            "O que a IA faz com este texto?", Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
+            style = Type.title3, color = p.label, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(Dim.xs))
+        Text(
+            "Ele está no campo aqui embaixo. Nada foi enviado ainda." +
+                (cloud?.let { " Ao enviar, ele sai do celular e vai para ${it.provider.label}." } ?: ""),
+            style = Type.subhead, color = p.label2, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(Dim.l))
+        Column(verticalArrangement = Arrangement.spacedBy(Dim.s)) {
+            TEXT_TASKS.forEach { SuggestionChip(it, { ask(it) }, Modifier.fillMaxWidth()) }
+        }
+    }
+}
+
 @Composable
 private fun MessageItem(vm: ChatViewModel, m: ChatMessage, onGrow: () -> Unit) {
     val isLast = m === vm.messages.lastOrNull()
     // Only the last message subscribes to the start and end of a reply.
     val streaming = isLast && vm.generating.value
-    if (m.role == "user") UserBubble(m)
-    else Column(Modifier.fillMaxWidth()) {
+    if (m.role == "user") Column(Modifier.fillMaxWidth()) {
+        UserBubble(m)
+        // Under the question itself, so it is clear what gets edited.
+        if (!vm.generating.value && !vm.editing.value && m === vm.messages.lastOrNull { it.role == "user" })
+            ActionButton(Icons.Rounded.Edit, "Editar", Modifier.align(Alignment.End).offset(x = Dim.s)) { vm.editLast() }
+    } else Column(Modifier.fillMaxWidth()) {
         Reply(m, streaming, vm.phase, onGrow)
         if (isLast && !streaming && vm.error.value == null) ReplyActions(vm, m)
     }
@@ -294,6 +342,7 @@ private fun ReplyActions(vm: ChatViewModel, m: ChatMessage) {
     composeProbe?.invoke("Actions")
     val p = LocalPalette.current
     val clipboard = LocalClipboard.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(2_000); copied = false } }
@@ -305,9 +354,10 @@ private fun ReplyActions(vm: ChatViewModel, m: ChatMessage) {
         FlowRow(Modifier.offset(x = -Dim.s), horizontalArrangement = Arrangement.spacedBy(Dim.xs)) {
             if (canCopy) ActionButton(Icons.Rounded.ContentCopy, if (copied) "Copiado" else "Copiar", live = true) {
                 // Only the answer: the reasoning stays out of the clipboard.
-                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("resposta", Thinking.answer(m.text.value)))) }
+                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("resposta", Markdown.plain(Thinking.answer(m.text.value))))) }
                 copied = true
             }
+            if (canCopy) ActionButton(Icons.Rounded.Share, "Compartilhar") { share(context, Markdown.plain(Thinking.answer(m.text.value))) }
             ActionButton(Icons.Rounded.Refresh, "Refazer") { vm.retry() }
             if (cut) ActionButton(Icons.Rounded.PlayArrow, "Continuar") { vm.continueReply() }
         }
@@ -317,10 +367,10 @@ private fun ReplyActions(vm: ChatViewModel, m: ChatMessage) {
 }
 
 @Composable
-private fun ActionButton(icon: ImageVector, label: String, live: Boolean = false, onClick: () -> Unit) {
+private fun ActionButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, live: Boolean = false, onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(
-        Modifier.heightIn(min = Dim.touch).clip(CircleShape).springClick(pressedScale = 0.94f, onClick = onClick)
+        modifier.heightIn(min = Dim.touch).clip(CircleShape).springClick(pressedScale = 0.94f, onClick = onClick)
             .semantics(mergeDescendants = true) { role = Role.Button; if (live) liveRegion = LiveRegionMode.Polite }
             .padding(horizontal = Dim.m),
         verticalAlignment = Alignment.CenterVertically,
@@ -329,6 +379,11 @@ private fun ActionButton(icon: ImageVector, label: String, live: Boolean = false
         Spacer(Modifier.width(Dim.xs))
         Text(label, style = Type.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.label)
     }
+}
+
+private fun share(context: Context, text: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    context.startActivity(Intent.createChooser(send, null))
 }
 
 @Composable
@@ -348,19 +403,36 @@ fun ChatComposer(vm: ChatViewModel) {
     var text by vm.draft
     val sendSource = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(28.dp)
+    // Text put here by the app (a question to edit, a text from another app) starts with the cursor at its end.
+    var typed by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    if (typed.text != text) typed = TextFieldValue(text, TextRange(text.length))
+    val editing by vm.editing
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(editing) { if (editing) focus.requestFocus() }
+    BackHandler(enabled = editing) { vm.cancelEdit() }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = Dim.s)) {
+        if (editing) Row(
+            Modifier.padding(bottom = Dim.xs).liquidGlass(RoundedCornerShape(24.dp)).padding(start = Dim.l, end = Dim.s),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "A resposta antiga será trocada", Modifier.weight(1f, fill = false).padding(vertical = Dim.s).semantics { liveRegion = LiveRegionMode.Polite },
+                style = Type.footnote, color = p.label,
+            )
+            LinkButton("Cancelar", vm::cancelEdit)
+        }
         Row(
             Modifier.fillMaxWidth().liquidGlass(shape).border(1.dp, p.controlEdge, shape).padding(end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             BasicTextField(
-                value = text, onValueChange = { text = it },
+                value = typed, onValueChange = { typed = it; text = it.text },
                 textStyle = Type.body.copy(color = p.label),
                 cursorBrush = SolidColor(p.accent),
                 // Enter breaks the line; the field grows up to six lines and then scrolls.
                 maxLines = 6,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).focusRequester(focus)
                     .onFocusChanged { if (it.isFocused) vm.warmUp() }
                     .semantics { if (text.isEmpty()) contentDescription = "Escreva sua pergunta" },
                 // The whole capsule takes the tap, not only the line of text.
@@ -377,7 +449,7 @@ fun ChatComposer(vm: ChatViewModel) {
                 Modifier.size(Dim.touch).slingshot(sendSource, 0.8f).clip(CircleShape)
                     .background(if (generating || canSend) p.accentFill else p.fill)
                     .clickable(sendSource, indication = null, enabled = generating || canSend, role = Role.Button) {
-                        if (generating) vm.stop() else { vm.send(text); text = "" }
+                        if (generating) vm.stop() else { val t = text; text = ""; vm.send(t) }
                     },
                 contentAlignment = Alignment.Center,
             ) {

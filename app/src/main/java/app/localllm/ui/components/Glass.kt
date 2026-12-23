@@ -157,6 +157,10 @@ fun rememberAnchor() = remember { Anchor() }
 
 fun Modifier.anchor(a: Anchor) = onGloballyPositioned { a.rect = it.boundsInRoot() }
 
+/** A tall sheet shrinks when the keyboard opens, instead of pushing its title and search field off the top. */
+internal fun sheetMaxHeight(screen: Float, top: Float, bottom: Float, margin: Float) =
+    minOf(screen * 0.86f, screen - top - bottom - 2 * margin).coerceAtLeast(1f)
+
 /**
  * Draws the open sheet: it starts with the bounds and roundness of the button, then
  * springs into a glass card near the bottom. Closing plays it in reverse.
@@ -200,7 +204,8 @@ fun SheetLayer(host: SheetHost) {
             val margin = 10.dp.toPx()
             val bottomInset = WindowInsets.navigationBars.getBottom(density).toFloat() + WindowInsets.ime.getBottom(density)
             val w = constraints.maxWidth - 2 * margin
-            val maxH = constraints.maxHeight * 0.86f
+            val topInset = WindowInsets.statusBars.getTop(density).toFloat()
+            val maxH = sheetMaxHeight(constraints.maxHeight.toFloat(), topInset, bottomInset, margin)
             val h = contentH.toFloat().coerceIn(1f, maxH)
             val target = Rect(margin, constraints.maxHeight - bottomInset - margin - h, margin + w, constraints.maxHeight - bottomInset - margin)
             val from = if (s.from == Rect.Zero) target.copy(top = target.bottom) else s.from

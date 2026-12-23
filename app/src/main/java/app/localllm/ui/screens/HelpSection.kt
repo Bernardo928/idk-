@@ -51,6 +51,11 @@ private val faqs = listOf(
         "Com uma IA no celular, não: nada sai do celular. Com uma IA da nuvem, a mensagem vai para a empresa dona dela.",
     ),
     Faq(
+        "Dá para usar um texto de outro app?",
+        "Dá. Selecione o texto no outro app e toque em Perguntar à IA, ou use Compartilhar e escolha este app. " +
+            "O texto só é enviado quando você mandar.",
+    ),
+    Faq(
         "Por que demora?",
         "A IA faz todo o trabalho no seu celular, e as maiores pedem muito dele. Uma IA menor costuma responder mais rápido. " +
             "A primeira resposta também demora mais, porque a IA precisa abrir.",

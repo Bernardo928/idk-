@@ -1,5 +1,8 @@
 package app.localllm
 
+import app.localllm.chat.ChatViewModel
+import app.localllm.ui.components.sheetMaxHeight
+import android.content.Intent
 import org.robolectric.shadows.ShadowActivityManager
 import android.app.ApplicationExitInfo
 import android.app.ActivityManager.RunningAppProcessInfo
@@ -147,6 +150,37 @@ class AppFrameTest {
         tab("Ajustes").performClick()
         compose.waitForIdle()
         assertEquals(before, scrolled(), 0.5f)
+    }
+
+    // --- text from another app ---
+
+    @Test fun sharedTextOpensTheChatWithTheTextAndSendsNothing() = launch(advanced = false) { s ->
+        tab("Ajustes").performClick()
+        s.onActivity { a -> MainActivity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java).run { isAccessible = true; invoke(a, share("Texto do outro app")) } }
+        compose.waitForIdle()
+        tab("Chat").assertIsSelected()
+        s.onActivity { a ->
+            val vm = androidx.lifecycle.ViewModelProvider(a)[ChatViewModel::class.java]
+            assertEquals("Texto do outro app", vm.draft.value)
+            assertTrue(vm.messages.isEmpty())
+        }
+    }
+
+    private fun share(text: String?) = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+
+    @Test fun onlyRealTextIsTaken() {
+        assertEquals("oi", sharedText(share(" oi ")))
+        assertEquals("sel", sharedText(Intent(Intent.ACTION_PROCESS_TEXT).putExtra(Intent.EXTRA_PROCESS_TEXT, "sel" as CharSequence)))
+        assertEquals(null, sharedText(share("  ")))
+        assertEquals(null, sharedText(share(null)))
+        assertEquals(null, sharedText(Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, 7)))
+        assertEquals(null, sharedText(Intent(Intent.ACTION_MAIN)))
+        assertEquals(null, sharedText(share("oi").addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
+    }
+
+    @Test fun aTallSheetFitsAboveTheKeyboard() {
+        assertEquals(860f, sheetMaxHeight(1000f, 30f, 20f, 10f), 0.01f)
+        assertEquals(550f, sheetMaxHeight(1000f, 30f, 400f, 10f), 0.01f)
     }
 
     // --- unexpected closing ---

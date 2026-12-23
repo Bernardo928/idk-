@@ -167,4 +167,16 @@ class ConversationStoreTest {
         store().migrate()
         assertTrue("the old conversation was lost", old.exists())
     }
+
+    @Test fun searchLooksInsideEveryMessageIgnoringAccentsAndCapitals() = runBlocking {
+        val s = store()
+        s.save("a", chat("Receita de bolo", "Use FERMENTO em pó"))
+        s.save("b", chat("Oi", "<think>bolo</think>Olá"))
+        assertEquals(setOf("a"), s.search("em po"))
+        assertEquals(setOf("a"), s.search(" Fermento "))
+        assertEquals(setOf("a"), s.search("bolo")) // the reasoning does not count: the person never reads it as the answer
+        assertEquals(setOf("b"), s.search("ola"))
+        assertEquals(emptySet<String>(), s.search("nada disso"))
+        assertEquals(emptySet<String>(), s.search("  "))
+    }
 }

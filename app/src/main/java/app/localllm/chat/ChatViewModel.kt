@@ -3,6 +3,7 @@ package app.localllm.chat
 import android.app.Application
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.AndroidViewModel
@@ -58,6 +59,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val error = mutableStateOf<String?>(null)
     /** What the person has typed and not sent yet. Lives here so it survives a change of tab. */
     val draft = mutableStateOf("")
+    /** The last question went back to the field to be changed; sending it takes the place of the old one. */
+    val editing = mutableStateOf(false)
+    /** The draft came from another app and nothing was sent yet: the chat offers what to do with it. */
+    val received = mutableStateOf(false)
+    /** Counts the texts that arrived from other apps, so the frame can bring the chat to the front. */
+    val arrivals = mutableIntStateOf(0)
+    private var draftBefore = ""
     private val _currentId = mutableStateOf(newId())
     val currentId: State<String> = _currentId
 
@@ -125,15 +133,48 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val t = text.trim()
         if (t.isEmpty() || generating.value || !canRun()) return
         touched = true
+        // Only now does the old question go away, with its answer: until here the person could still give up.
+        if (editing.value) {
+            messages.indexOfLast { it.role == "user" }.let { if (it >= 0) messages.removeRange(it, messages.size) }
+            cancelEdit() // what was being typed before the edit comes back
+        }
+        received.value = false
         messages += ChatMessage(nextId++, "user", t)
         val reply = ChatMessage(nextId++, "assistant", "")
         messages += reply
         start(reply, "")
     }
 
+    /** Puts the last question back in the field. Nothing in the conversation changes until it is sent. */
+    fun editLast() {
+        if (generating.value || editing.value) return
+        val q = messages.lastOrNull { it.role == "user" } ?: return
+        draftBefore = draft.value
+        draft.value = q.text.value
+        editing.value = true
+    }
+
+    fun cancelEdit() {
+        if (!editing.value) return
+        editing.value = false
+        draft.value = draftBefore
+    }
+
+    /** Text shared by another app. It waits in the field: only the person sends it. */
+    fun receive(text: String) {
+        cancelEdit()
+        // A reply being written is not stopped for this; otherwise the text gets a conversation of its own.
+        if (!generating.value) newChat()
+        // What the person had typed stays: it may be the very question about this text.
+        draft.value = if (draft.value.isBlank()) text else draft.value.trimEnd() + "\n\n" + text
+        received.value = true
+        arrivals.intValue++
+    }
+
     /** Writes the last reply again. Also the way out after an error. */
     fun retry() {
         if (generating.value || !canRun()) return
+        cancelEdit()
         if (messages.lastOrNull()?.role == "assistant") messages.removeAt(messages.lastIndex)
         if (messages.lastOrNull()?.role != "user") return
         touched = true
@@ -146,6 +187,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun continueReply() {
         val last = messages.lastOrNull() ?: return
         if (generating.value || !canRun() || last.role != "assistant" || !last.cut.value) return
+        cancelEdit()
         touched = true
         start(last, last.text.value)
     }
@@ -172,6 +214,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun newChat() {
         stop()
+        cancelEdit()
+        received.value = false
         touched = true
         openToken++
         messages.clear()
@@ -193,6 +237,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (token == openToken) saved.forEach { messages += ChatMessage(nextId++, it.role, it.text, it.cut) }
         }
     }
+
+    /** Ids of the saved conversations that have [query] in any message. */
+    suspend fun search(query: String): Set<String> { awaitSaved(); return store.search(query) }
 
     fun delete(id: String) {
         if (id == currentId.value) newChat()

@@ -12,6 +12,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import java.io.File
 import java.io.IOException
+import java.text.Normalizer
 
 @Serializable
 data class SavedMessage(val role: String, val text: String, val cut: Boolean = false)
@@ -41,6 +42,16 @@ class ConversationStore(
     val list: StateFlow<List<Conversation>> = _list.asStateFlow()
 
     suspend fun load(id: String): List<SavedMessage> = locked { readMessages(file(id)) ?: emptyList() }
+
+    /** Ids of the conversations with [query] in any message; accents and capitals do not matter. */
+    suspend fun search(query: String): Set<String> = withContext(Dispatchers.Default) {
+        val q = fold(query.trim())
+        if (q.isEmpty()) return@withContext emptySet()
+        // One file per turn of the lock: a reply being saved does not wait for the whole search.
+        locked { _list.value.map { it.id } }.filterTo(HashSet()) { id ->
+            load(id).any { q in fold(if (it.role == "assistant") Thinking.answer(it.text) else it.text) }
+        }
+    }
 
     /** Creates or updates. An empty conversation is not worth a file. */
     suspend fun save(id: String, messages: List<SavedMessage>, updated: Long = now()) = locked {
@@ -124,5 +135,7 @@ class ConversationStore(
 
     private companion object {
         const val TITLE_MAX = 40
+        val ACCENTS = Regex("\\p{Mn}+")
+        fun fold(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(ACCENTS, "").lowercase()
     }
 }

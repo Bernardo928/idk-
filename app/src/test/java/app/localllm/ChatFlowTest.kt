@@ -1,5 +1,8 @@
 package app.localllm
 
+import app.localllm.ui.screens.SEARCH_FROM
+import androidx.compose.ui.test.hasContentDescription
+import android.content.Intent
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Looper
@@ -438,5 +441,64 @@ class ChatFlowTest {
         }
         assertNoTechnicalWords("welcome")
         assertFalse(forbidden.isEmpty())
+    }
+
+    // --- edit, share, text from other apps, search ---
+
+    @Test fun editPutsTheQuestionInTheFieldAndSaysTheAnswerWillChange() {
+        fake.say("Resposta")
+        showChat()
+        sent("pergunta com erro")
+        assertEquals(1, compose.onAllNodesWithText("Editar").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Editar").performClick()
+        compose.onNodeWithText("A resposta antiga será trocada").assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("pergunta com erro")).assertIsDisplayed()
+        shots.save("chat_editar")
+        compose.onNode(hasSetTextAction()).performTextInput("!") // typed where the cursor is: at the end
+        assertEquals("pergunta com erro!", vm.draft.value)
+        compose.onNodeWithText("Cancelar").performClick()
+        assertEquals("", vm.draft.value)
+        assertEquals(2, vm.messages.size)
+    }
+
+    @Test fun shareSendsOnlyTheCleanAnswer() {
+        fake.say("<think>segredo</think>**Pronto**")
+        showChat()
+        sent("oi")
+        compose.onNodeWithText("Compartilhar").performClick()
+        val chooser = shadowOf(app).nextStartedActivity
+        val send = chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
+        assertEquals("Pronto", send.getStringExtra(Intent.EXTRA_TEXT))
+    }
+
+    @Test fun receivedTextOffersWhatToDoAndSendsItWithTheText() {
+        fake.say("Resumo")
+        showChat()
+        vm.receive("Um texto longo")
+        compose.onNodeWithText("O que a IA faz com este texto?").assertIsDisplayed()
+        shots.save("chat_texto_recebido")
+        compose.onNodeWithText("Resuma este texto").performClick()
+        await("reply") { vm.messages.size == 2 && !vm.generating.value }
+        assertEquals("Resuma este texto:\n\nUm texto longo", vm.messages.first().text.value)
+        assertEquals("", vm.draft.value)
+    }
+
+    @Test fun searchAppearsWithManyConversationsAndFindsByTheAnswer() {
+        showChat()
+        repeat(SEARCH_FROM) { i ->
+            fake.say(if (i == 2) "Leve casaco para Curitiba" else "ok")
+            vm.newChat(); sent("Pergunta $i")
+        }
+        await("saved") { vm.conversations.value.size == SEARCH_FROM }
+        compose.onNodeWithContentDescription("Conversas").performClick()
+        val field = hasSetTextAction() and hasContentDescription("Buscar nas conversas")
+        shots.save("chat_busca")
+        compose.onNode(field).performTextInput("curitiba")
+        compose.mainClock.advanceTimeBy(300)
+        await("filtered") { compose.onAllNodesWithText("Pergunta 4").fetchSemanticsNodes().isEmpty() }
+        compose.onAllNodesWithText("Pergunta 2")[0].assertIsDisplayed()
+        compose.onNode(hasSetTextAction() and hasText("curitiba")).performTextInput(" xyz")
+        compose.mainClock.advanceTimeBy(300)
+        await("nothing") { compose.onAllNodesWithText("Nenhuma conversa tem isso.").fetchSemanticsNodes().isNotEmpty() }
     }
 }

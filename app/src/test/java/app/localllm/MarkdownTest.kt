@@ -168,4 +168,13 @@ class MarkdownTest {
             assertTrue("bar visible after $n characters: $text", '|' !in text && "--" !in text)
         }
     }
+
+    @Test fun plainTextHasNoMarks() {
+        assertEquals("oi", Markdown.plain("oi"))
+        assertEquals(
+            "Lista\n\n• um\n• dois\n\nval a = 1\n\nsite (https://a.b)",
+            Markdown.plain("## Lista\n- um\n- **dois**\n\n```kotlin\nval a = 1\n```\n\n[site](https://a.b)"),
+        )
+        assertEquals("A | B\n1 | 2", Markdown.plain("| A | B |\n|---|---|\n| 1 | 2 |"))
+    }
 }

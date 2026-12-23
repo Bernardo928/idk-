@@ -5,4 +5,11 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
+    <!-- Opening screens for the Claro and Cinza themes (Android 12+), chosen in MainActivity. -->
+    <style name="Theme.LocalLLM.StartLight" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFFFFFFF</item>
+    </style>
+    <style name="Theme.LocalLLM.StartGray" parent="Theme.LocalLLM">
+        <item name="android:windowBackground">#FF1C1C1E</item>
+    </style>
 </resources>
