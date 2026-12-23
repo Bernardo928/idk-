@@ -55,14 +55,6 @@ jobs:
           name: magnitude-android-arm64
           path: app/src/main/jniLibs/arm64-v8a
 
-      # The key of the versions already published was created here and still lives only in this cache,
-      # which GitHub deletes after 7 days without use. Remove this step once signing/ci.jks.enc exists.
-      - name: CI keystore cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.ci-signing/ci.jks
-          key: ci-keystore-v1
-
       - name: Signing key
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
