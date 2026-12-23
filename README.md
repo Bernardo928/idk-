@@ -87,6 +87,12 @@ git clone --recurse-submodules https://github.com/bernardo928/idk-.git
 
 Precisa do Android SDK 36, NDK 29.0.13113456 e CMake 3.31.6.
 
+## Assinatura do APK
+
+Toda versão precisa sair com a mesma chave, senão o celular não instala por cima da anterior. A chave fica em
+`signing/ci.jks.enc`, criptografada; a senha é o secret `SIGNING_PASSWORD` do repositório. `tools/signing-key.sh`
+abre o arquivo na compilação e para tudo se a chave não for a das versões já publicadas.
+
 ## Testes
 
 - `./gradlew -PnoNative :app:testDebugUnitTest`: regras (pílula Melhor, economia de dados, conversas, nuvem) e as telas de verdade, incluindo uma varredura que falha se um termo técnico aparecer no modo simples.
